@@ -2,6 +2,7 @@
 services:
   - type: web
     name: operation-spades
+    rootDir: spades
     runtime: node
     plan: free
     buildCommand: npm install
