@@ -1,0 +1,11 @@
+# Tells Render (render.com) how to run the game. See "Play with friends" in README.md.
+services:
+  - type: web
+    name: operation-spades
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: SAVE_KEY # keeps ranks, units and friends through restarts; Render makes up the value
+        generateValue: true

@@ -1,0 +1,883 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Operation Spades</title>
+<meta name="claude:search" content="Operation Spades is a spades card game for veterans, a trick-taking partnership game with rooms named after famous military units. You pick a room, bid and play tricks at a 3D table with characters in uniform holding their cards.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600&family=Saira+Condensed:ital,wght@1,800&display=swap">
+<style>
+  :root { --bg:#020c0d; --panel:#08272b; --line:#1c5257; --ink:#e3e9e7; --dim:#9bb0af; --brass:#d6b056; --lit:#0f5a5e; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:19px/1.45 Oswald,'Arial Narrow',system-ui,sans-serif; letter-spacing:.02em; }
+  main { max-width:860px; margin:0 auto; padding:16px; }
+  h1,h2 { font-family:'Saira Condensed',Oswald,Impact,sans-serif; font-style:italic; font-weight:800; text-transform:uppercase; margin:0; line-height:1.1; }
+  h1,h2 { color:var(--brass); text-shadow:0 0 12px #d6b05655; } h1 { font-size:2.4em; }
+  button,input,select { font:inherit; min-height:48px; border-radius:2px; border:2px solid var(--line); background:var(--panel); color:var(--ink); padding:6px 14px; }
+  button { cursor:pointer; }
+  button:hover:enabled, button:focus-visible, input:focus-visible { border-color:var(--brass); }
+  button.primary { background:var(--brass); color:#1d2419; border-color:var(--brass); font-weight:700; }
+  .hidden { display:none !important; }
+  .dim { color:var(--dim); font-size:.9em; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .box { background:var(--panel); border:1px solid var(--line); border-radius:2px; padding:12px; }
+  /* Briefing room screens */
+  .titlebar { display:flex; justify-content:space-between; align-items:center; gap:10px; background:#06191c; border-bottom:2px solid var(--line); padding:10px 14px; margin-bottom:10px; }
+  .opts { margin-left:auto; }
+  .opts, #leave { white-space:nowrap; }
+  @media (max-width:600px) { .opts, #leave { padding:4px 9px; font-size:.82em; } h1 { font-size:1.7em; } h2 { font-size:1.2em; } .titlebar { flex-wrap:wrap; gap:6px; padding-left:10px; padding-right:10px; } .titlebar h1, .titlebar h2 { flex:1 1 100%; } .titlebar .lamp { margin-left:auto; } .opts { margin-left:0; } #leave { margin-left:auto; } }
+  .lamp { display:inline-block; width:14px; height:14px; flex:none; border-radius:50%; background:#3ec27f; box-shadow:0 0 8px currentColor; color:#3ec27f; }
+  .lamp.busy { background:#e0b84c; color:#e0b84c; } .lamp.full { background:#d5544a; color:#d5544a; }
+  /* Main menu: your player card, one row of tabs, then the screen you picked. */
+  .deploy { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:14px; align-items:center; background:var(--panel); border:1px solid var(--line); border-radius:2px; padding:12px; }
+  .face { width:96px; height:96px; padding:4px; flex:none; }
+  .face .thumb { width:100%; height:100%; }
+  .me label { display:block; font-size:.75em; color:var(--dim); text-transform:uppercase; letter-spacing:.08em; }
+  .me input { width:100%; max-width:320px; background:var(--bg); }
+  .rankline { display:flex; flex-wrap:wrap; column-gap:12px; margin-top:6px; font-size:.85em; line-height:1.3; color:var(--dim); }
+  .rankline b { color:var(--brass); text-transform:uppercase; font-weight:600; }
+  .meter { height:8px; margin-top:6px; max-width:320px; border:1px solid var(--line); background:var(--bg); border-radius:3px; overflow:hidden; }
+  .meter i { display:block; height:100%; width:0; background:var(--brass); }
+  #autoplay { min-width:190px; min-height:96px; text-transform:uppercase; letter-spacing:.08em; font-size:1.3em; line-height:1.25; }
+  #autoplay small { display:block; font-size:.55em; font-weight:400; text-transform:none; letter-spacing:.02em; }
+  #autoplay:hover { background:#e6c36d; }
+  #error { color:#ff9b8a; margin:8px 0 0; }
+  #error:empty { display:none; }
+  #home > .hint { margin:8px 0 0; font-size:.82em; text-align:center; }
+  .rail { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:4px; margin:12px 0; border-bottom:2px solid var(--line); }
+  .rail button, .group { text-transform:uppercase; letter-spacing:.08em; font-weight:600; }
+  .rail button { border:0; border-radius:2px 2px 0 0; background:#0a3034; padding:6px 4px; line-height:1.2; }
+  .rail button:hover, .rail button[aria-current=page] { background:var(--lit); color:var(--brass); }
+  .rail button[aria-current=page] { box-shadow:inset 0 -4px 0 var(--brass); }
+  .hint { background:#06191c; color:var(--brass); padding:8px 12px; margin:0 0 8px; }
+  .group { display:flex; justify-content:space-between; gap:10px; margin:18px 0 8px; padding-bottom:4px; border-bottom:1px solid var(--line); color:var(--brass); font-size:.9em; font-family:inherit; }
+  .group:first-child { margin-top:8px; }
+  .group span { color:var(--dim); font-weight:400; }
+  .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; align-items:start; }
+  /* The room list is kept compact, so most of it is in view at once. */
+  #lobbies .grid { gap:5px; }
+  #lobbies .group { margin:10px 0 5px; padding-bottom:2px; font-size:.8em; }
+  #lobbies .group:first-child { margin-top:2px; }
+  .room { border:1px solid #12393d; background:#041719; }
+  .room > button { display:grid; grid-template-columns:32px minmax(0,1fr) auto; gap:9px; align-items:center; width:100%; text-align:left; border:0; background:none; padding:4px 10px; }
+  .room > button:hover, .room > button[aria-expanded=true] { background:var(--lit); }
+  .room > button[aria-expanded=true] .rname { color:var(--brass); }
+  .room:has([aria-expanded=true]) { border-color:var(--brass); }
+  .room .badge svg, .room .badge img { width:32px; height:32px; display:block; object-fit:contain; }
+  .rname { text-transform:uppercase; font-weight:600; font-size:.9em; line-height:1.2; } .rname small { display:block; text-transform:none; font-weight:400; color:var(--dim); font-size:.82em; }
+  .state { display:flex; flex-direction:column; align-items:flex-end; font-size:.74em; line-height:1.3; white-space:nowrap; }
+  .state > span:first-child { display:flex; gap:6px; align-items:center; }
+  .state .lamp { width:8px; height:8px; }
+  .room .seats { padding:6px; gap:5px; background:#06191c; margin:0; }
+  .room .seats button { min-height:42px; padding:3px 8px; font-size:.85em; }
+  .seats { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:8px; }
+  .seats button { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:flex; align-items:center; justify-content:center; gap:6px; }
+  .box h3 { margin:0 0 6px; font-size:.95em; font-weight:600; text-transform:uppercase; letter-spacing:.08em; color:var(--brass); }
+  .box p { margin:0; }
+  #statrows { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; align-items:start; }
+  #statrows th { background:none; color:var(--dim); font-weight:400; text-transform:none; padding-left:0; }
+  #statrows td { text-align:right; padding-right:0; white-space:nowrap; }
+  /* Rank names are long, so each sits under its label. */
+  #statrows .box:first-child th, #statrows .box:first-child td { display:block; text-align:left; white-space:normal; padding:2px 0; }
+  #statrows .box:first-child th { border-bottom:0; font-size:.85em; }
+  #statrows .box:first-child td { padding-bottom:6px; }
+  #statrows tr:last-child > * { border-bottom:0; }
+  #newclan input { background:var(--bg); }
+  #clanrows .empty { color:var(--dim); text-align:center; padding:16px; }
+  #avatars { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:8px; margin:0 0 16px; }
+  #avatars button { padding:6px 2px; font-size:14px; }
+  #avatars button[aria-pressed=true] { border-color:var(--brass); background:#55491f; box-shadow:0 0 0 2px var(--brass); }
+  #scene { position:relative; height:700px; margin:14px 0; overflow:hidden; border-radius:14px; background:#120c08; }
+  #view, #view canvas { position:absolute; inset:0; width:100%; height:100%; display:block; }
+  .who { position:absolute; max-width:170px; text-align:center; z-index:1; line-height:1.25; pointer-events:none; }
+  .who b { display:inline-block; background:#000c; border-radius:8px; padding:1px 8px; font-size:.9em; overflow-wrap:anywhere; }
+  .who .dim { background:#000a; border-radius:8px; color:#f4efdf; padding:0 6px; }
+  .who.turn b { background:#ffe27a; color:#1d2419; box-shadow:0 0 18px #ffe27a; }
+  /* The other players' tags are one short line, so the unit's banner on the wall shows above them. */
+  .who:not(.p0) { max-width:240px; white-space:nowrap; }
+  .who:not(.p0) .dim { display:inline-block; margin-left:3px; font-size:.85em; }
+  .thumb { width:64px; height:64px; margin:0 auto; } .mini { width:34px; height:34px; flex:none; }
+  .thumb img, .thumb svg, .mini img, .mini svg { width:100%; height:100%; display:block; }
+  /* First person: your hand is inside the room, held up between you and the table. */
+  #scene.held { height:clamp(min(520px, 100vh - 8px), 100vh - 110px, 800px); }
+  #scene.held #hand { position:absolute; left:0; right:0; bottom:0; z-index:2; }
+  @media (max-width:600px) { #scene.held { height:clamp(min(470px, 100vh - 8px), 100vh - 170px, 620px); } }
+  /* The table controls: a small see-through bar in the corner that stays faint until you reach for it. */
+  #camera { position:absolute; right:8px; top:8px; z-index:3; display:flex; gap:2px; padding:3px; border-radius:999px; background:#04101299; border:1px solid #ffffff1c; opacity:.5; transition:opacity .2s; }
+  #camera:hover, #camera:focus-within, #camera:has([aria-expanded=true]) { opacity:1; }
+  #camera button { position:relative; display:grid; place-items:center; width:32px; height:32px; min-height:0; padding:0; border:0; border-radius:50%; background:none; color:#ece6d4; }
+  #camera button[hidden], .flat #lock, .flat #ahead { display:none; }
+  #camera button:hover { background:#ffffff24; }
+  #camera button:focus-visible { outline:2px solid var(--brass); outline-offset:-2px; }
+  #camera svg { width:18px; height:18px; fill:currentColor; }
+  #camera #lock[aria-pressed=true], #camera #say[aria-expanded=true] { background:var(--brass); color:#1d2419; }
+  #lock[aria-pressed=true] .loose, #lock[aria-pressed=false] .shut { display:none; }
+  /* A finger has no hover, so the bar stays a little brighter and the buttons a little bigger. */
+  @media (hover:none) { #camera { opacity:.72; } #camera button { width:36px; height:36px; } }
+  /* The settings menu, over the table. */
+  #settings, #palmenu { width:min(480px, calc(100% - 20px)); max-height:calc(100dvh - 20px); overflow-y:auto; overscroll-behavior:contain; padding:14px 18px; background:var(--panel); color:var(--ink); border:2px solid var(--brass); border-radius:8px; }
+  #settings::backdrop, #palmenu::backdrop { background:#000a; }
+  #settings:focus, #palmenu:focus { outline:none; }
+  #settings h2, #palmenu h2 { font-size:1.6em; text-align:center; }
+  #settings h3 { margin:14px 0 4px; padding-bottom:3px; border-bottom:1px solid var(--line); color:var(--brass); font-size:.85em; font-weight:600; text-transform:uppercase; letter-spacing:.08em; }
+  .setting { display:flex; align-items:center; gap:10px; min-height:44px; font-size:.92em; }
+  .setting > label, .setting > span { flex:1; min-width:0; line-height:1.25; }
+  .setting input[type=range] { width:min(170px, 40%); min-height:0; height:32px; padding:0; border:0; background:none; accent-color:var(--brass); }
+  .setting output { width:3.2em; text-align:right; font-variant-numeric:tabular-nums; color:var(--dim); }
+  .setting button { min-height:36px; min-width:64px; padding:2px 10px; background:var(--bg); }
+  .setting button[aria-pressed=true] { border-color:var(--brass); background:#55491f; }
+  .choice { display:flex; gap:4px; }
+  /* Back to game stays in reach however far the list is scrolled. */
+  #settings .menu, #palmenu .menu { position:sticky; bottom:-14px; display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; margin:12px -18px -14px; padding:10px 18px 14px; background:var(--panel); border-top:1px solid var(--line); }
+  #set-leave { margin-right:auto; }
+  #chatbox.quiet:not(.open) #log { display:none; }
+  @media (max-width:600px) { #settings, #palmenu { padding:12px 12px; } #settings .menu, #palmenu .menu { bottom:-12px; margin:10px -12px -12px; padding:8px 10px 10px; gap:6px; } #settings .menu button { min-height:40px; padding:4px 9px; font-size:.82em; } .setting input[type=range] { width:34%; } }
+  /* Friends: one row each, on the menu and over the table. */
+  .pal { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); }
+  .pal .lamp { width:10px; height:10px; }
+  .pal .lamp.off { background:#5d7374; box-shadow:none; }
+  .pname { flex:1 1 150px; min-width:0; line-height:1.3; overflow-wrap:anywhere; }
+  .pbtns { display:flex; gap:8px; margin-left:auto; }
+  .pname small { display:block; color:var(--dim); font-size:.75em; }
+  .pal button { min-height:40px; padding:2px 12px; font-size:.85em; }
+  .mycode { gap:12px; margin-bottom:8px; }
+  .mycode b { flex:1; font-size:1.4em; letter-spacing:.12em; color:var(--brass); white-space:nowrap; }
+  .addpal input { flex:1 1 180px; min-width:0; background:var(--bg); text-transform:uppercase; }
+  .note { margin:6px 0 0; color:var(--brass); font-size:.85em; }
+  .note:empty { display:none; }
+  .count { display:inline-block; min-width:1.6em; margin-left:6px; border-radius:999px; background:var(--brass); color:#1d2419; font-style:normal; font-size:.8em; letter-spacing:0; }
+  .count[hidden] { display:none; }
+  #camera #pals.news::after { content:''; position:absolute; top:3px; right:3px; width:8px; height:8px; border-radius:50%; background:#ff6f61; }
+  #camera #pals[hidden] { display:none; }
+  /* Used only when a device has no 3D graphics. */
+  #trick { position:absolute; inset:0; display:flex; gap:6px; align-items:center; justify-content:center; pointer-events:none; }
+  #trick .card { width:64px; height:90px; }
+  #scene.flat { background:#24492f; height:420px; }
+  .flat .p0 { left:35%; bottom:8px; } .flat .p1 { left:4px; top:45%; } .flat .p2 { left:35%; top:8px; } .flat .p3 { right:4px; top:45%; }
+  .lobby-head { display:flex; gap:10px; align-items:center; } .lobby-head svg, .lobby-head img { width:62px; height:62px; flex:none; object-fit:contain; }
+  .card { padding:0; border:0; background:none; min-height:0; display:block; border-radius:6px; }
+  .card svg { display:block; width:100%; height:100%; }
+  #hand { --w:116px; position:relative; max-width:860px; margin:0 auto; overflow:hidden; touch-action:manipulation; }
+  #hand .card { position:absolute; width:var(--w); height:calc(var(--w) * 1.4); z-index:2; transform-origin:50% 100%;
+    box-shadow:-3px 2px 8px #0007; transition:translate .12s; }
+  #hand button.card:disabled { cursor:default; }
+  #hand.mine button.card:disabled { filter:brightness(.72); }
+  #hand button.card:enabled { box-shadow:0 0 0 3px var(--brass), -3px 2px 8px #0007; }
+  /* A chosen card slides up out of the fan, along its own length. Its hit area reaches down so it stays chosen. */
+  #hand button.card:enabled:hover, #hand button.card:focus-visible, #hand .card.up { translate:var(--lx, 0) var(--ly, -22px); }
+  #hand button.card:enabled::after { content:''; position:absolute; left:0; right:0; top:100%; height:26px; }
+  /* Your hands are drawn in two layers, one behind the cards and one in front of them. */
+  #hand .hands { position:absolute; left:0; top:0; width:100%; height:100%; pointer-events:none; }
+  #hand .hands.back { z-index:1; filter:drop-shadow(0 3px 6px #0009); }
+  #hand .hands.front { z-index:3; }
+  #status { color:var(--brass); font-weight:600; font-size:1.15em; text-align:center; min-height:1.5em; margin:8px 0; }
+  #actions { justify-content:center; margin:8px 0; }
+  @media (max-width:760px) { #actions { gap:5px; } #actions button { min-width:40px; padding:6px; } }
+  /* Table chat sits on the game screen: new messages show along the top, then fade. Chat opens it all and a box to type in. */
+  #chatbox { position:absolute; top:8px; left:50%; translate:-50% 0; z-index:4; width:min(400px, calc(100% - 400px)); pointer-events:none;
+    display:flex; flex-direction:column; align-items:center; gap:4px; text-align:left; }
+  #log { display:flex; flex-direction:column; align-items:center; gap:3px; width:100%; overflow-wrap:anywhere; font-size:.92em; line-height:1.3; }
+  #log > div { max-width:100%; box-sizing:border-box; padding:2px 10px; border-radius:10px; background:#061416cc; color:#f2eee2; }
+  #log b { color:var(--brass); }
+  #log > .dim { color:#b9c4c0; }
+  #chatbox:not(.open) #log > :not(.fresh), #chatbox:not(.open) #log > :nth-last-child(n+5), #chat[hidden] { display:none; }
+  #chatbox.open { top:50px; box-sizing:border-box; pointer-events:auto; background:#061416e6; border:1px solid var(--brass); border-radius:10px; padding:6px; }
+  #chatbox.open #log { display:block; max-height:150px; overflow-y:auto; overscroll-behavior:contain; }
+  #chatbox.open #log > div { background:none; padding:1px 4px; }
+  #chat { display:flex; gap:6px; width:100%; flex-wrap:nowrap; }
+  #msg { flex:1; min-width:0; }
+  #chat button { min-height:36px; padding:4px 12px; }
+  @media (max-width:600px) { #chatbox { top:54px; width:calc(100% - 16px); } #log { font-size:.82em; }
+    #chatbox:not(.open) #log > :nth-last-child(n+3) { display:none; }
+    #chatbox.open { top:54px; } #chatbox.open #log { max-height:110px; } }
+  table.score { width:100%; border-collapse:collapse; }
+  table.score td, table.score th { padding:4px 8px; border-bottom:1px solid var(--line); text-align:left; }
+  @media (max-width:600px) { #hand { --w:80px; } }
+  @media (max-width:600px) { #scene { height:450px; } }
+  /* narrow or very short views: names stack over their bids so they stay apart */
+  @media (max-width:600px), (max-height:520px) { .who { max-width:104px; font-size:.82em; }
+    .who:not(.p0) { max-width:110px; } .who:not(.p0) .dim { display:table; margin:0 auto; } .who .cpu { display:none; } }
+  table.score th { background:#0b3a3f; color:var(--brass); text-transform:uppercase; }
+  @media (max-width:700px) { #statrows { grid-template-columns:1fr; } }
+  @media (max-width:600px) { .deploy { grid-template-columns:auto minmax(0,1fr); gap:10px; padding:10px; } .face { width:78px; height:78px; }
+    #autoplay { grid-column:1 / -1; min-height:60px; }
+    .rail { grid-template-columns:repeat(3,minmax(0,1fr)); }
+    .rail button { font-size:.8em; letter-spacing:0; padding:6px 1px; }
+    .grid { grid-template-columns:1fr; } #avatars { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+  footer { margin:24px 0 8px; text-align:center; }
+  a { color:var(--brass); }
+</style>
+</head>
+<body>
+<main>
+  <section id="home">
+    <div class="titlebar"><h1>Operation Spades</h1><span class="lamp" title="Server online"></span></div>
+    <div class="deploy">
+      <button type="button" class="face" id="face" aria-label="Change your avatar"></button>
+      <div class="me">
+        <label for="name">Your call sign</label>
+        <input id="name" maxlength="16" autocomplete="nickname">
+        <div class="rankline"><b id="myrank"></b><span id="myxp"></span><span id="mytag"></span></div>
+        <div class="meter" aria-hidden="true"><i id="mybar"></i></div>
+      </div>
+      <button type="button" class="primary" id="autoplay">Autoplay<small>Find me a seat</small></button>
+    </div>
+    <p id="error" role="alert"></p>
+    <div class="screen">
+      <nav class="rail" aria-label="Menu">
+        <button data-view="rooms" aria-current="page">Rooms</button>
+        <button data-view="friends">Friends</button>
+        <button data-view="soldier">Avatar</button>
+        <button data-view="clans">Unit</button>
+        <button data-view="stats">My stats</button>
+        <button data-view="help">How to play</button>
+      </nav>
+      <div>
+        <div id="view-rooms">
+          <p class="hint">Pick a briefing room, then take a seat. Partners sit South with North, West with East.</p>
+          <div id="lobbies"></div>
+        </div>
+        <div id="view-friends" class="hidden"></div>
+        <div id="view-soldier" class="hidden">
+          <p class="hint" id="pick">Pick your avatar.</p>
+          <div id="avatars" role="group" aria-labelledby="pick"></div>
+        </div>
+        <div id="view-clans" class="hidden">
+          <p class="hint" id="myclan"></p>
+          <div class="box">
+            <h3>Start a new unit</h3>
+            <form id="newclan" class="row">
+              <input id="clantag" maxlength="4" placeholder="Tag" aria-label="Unit tag, 2 to 4 letters, numbers, dashes or slashes" style="width:90px">
+              <input id="clanname" maxlength="16" placeholder="Unit name" aria-label="Unit name" style="flex:1 1 140px;min-width:0">
+              <button class="primary">Create unit</button>
+            </form>
+          </div>
+          <h3 class="group">All units</h3>
+          <table class="score"><thead><tr><th>Unit</th><th>Won</th><th>Lost</th><th></th></tr></thead><tbody id="clanrows"></tbody></table>
+        </div>
+        <div id="view-stats" class="hidden">
+          <p class="hint">Your record across every table, kept for this browser.</p>
+          <div id="statrows"></div>
+        </div>
+        <div id="view-help" class="hidden">
+          <div class="grid">
+            <div class="box"><h3>Teams</h3><p>Partners sit across from each other: South with North, West with East.</p></div>
+            <div class="box"><h3>Looking around</h3><p>Move the mouse to look around, no clicking needed. On a phone, swipe the room. Rest the mouse on your cards to face the table again, or press the padlock to keep your eyes on the table. Other players' heads show where they are looking.</p></div>
+            <div class="box"><h3>Settings</h3><p>Press Settings on the menu, the gear at the table, or Esc for volume and music, camera, graphics and gameplay choices. They are remembered in this browser.</p></div>
+            <div class="box"><h3>Friends</h3><p>In the online game, swap friend codes on the Friends tab or press the people button at the table. Friends can see when you are online and take a seat beside you.</p></div>
+            <div class="box"><h3>Playing a hand</h3><p>Bid how many tricks you will take. Follow the suit led. Spades beat every other suit.</p></div>
+            <div class="box"><h3>Winning</h3><p>First team to 500 wins. Autoplay finds you a seat and deals in computer players if no one is waiting.</p></div>
+            <div class="box"><h3>Ranks and XP</h3><p>Ranks follow the US Army, Private to General. You earn 2.5 XP for each hand played, 25 for each game won and 5 for each nil made.</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="game" class="hidden">
+    <div class="titlebar"><h2 id="title"></h2><button id="leave">Leave table</button></div>
+    <div class="box"><table class="score" id="score"></table></div>
+    <div id="voice" class="row" role="group" aria-label="Voice chat" style="margin-top:10px"></div>
+    <div id="scene"><div id="view"></div><div id="seats"></div><div id="trick"></div><div id="camera"><button type="button" id="ahead" aria-label="Look ahead" title="Look ahead" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M11 2h2v2.1a8 8 0 0 1 6.9 6.9H22v2h-2.1a8 8 0 0 1-6.9 6.9V22h-2v-2.1A8 8 0 0 1 4.100 13H2v-2h2.100A8 8 0 0 1 11 4.100zm1 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm0 3.500a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5z"/></svg></button><button type="button" id="lock" aria-label="Lock view" title="Lock view" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" class="loose"><path d="M9 10h9a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h1V7a5 5 0 0 1 9.800-1.400l-1.900.600A3 3 0 0 0 9 7z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true" class="shut"><path d="M7 10V8a5 5 0 0 1 10 0v2h1a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zm2 0h6V8a3 3 0 0 0-6 0z"/></svg></button><button type="button" id="pals" aria-label="Friends" title="Friends"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-3.900 0-7 2.200-7 5v2h14v-2c0-2.800-3.100-5-7-5zm8-2.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm.500 2c-.800 0-1.500.100-2.200.400 1.600 1.200 2.700 2.900 2.700 5.100v2h5v-2c0-3-2.500-5.500-5.500-5.500z"/></svg></button><button type="button" id="say" aria-label="Chat" title="Chat (Enter)" aria-expanded="false" aria-controls="chatbox"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></svg></button><button type="button" id="gear" aria-label="Settings" title="Settings (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 2h3.4l.5 2.7 1.7.7 2.3-1.5 2.4 2.4-1.5 2.3.7 1.7 2.7.5v3.4l-2.7.5-.7 1.7 1.5 2.3-2.4 2.4-2.3-1.5-1.7.7-.5 2.7h-3.4l-.5-2.7-1.7-.7-2.3 1.5-2.4-2.4 1.5-2.3-.7-1.7-2.7-.5v-3.4l2.7-.5.7-1.7-1.5-2.3 2.4-2.4 2.3 1.5 1.7-.7zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"/></svg></button></div>
+      <div id="chatbox">
+        <div id="log" role="log" aria-label="Table chat"></div>
+        <form id="chat" hidden>
+          <input id="msg" maxlength="200" placeholder="Say something to the table" aria-label="Table chat" autocomplete="off">
+          <button>Send</button>
+        </form>
+      </div>
+    </div>
+    <div id="status" role="status" aria-live="polite"></div>
+    <div id="actions" class="row"></div>
+    <div id="hand" aria-label="Your cards"></div>
+  </section>
+
+  <footer class="dim">
+    Veterans Crisis Line: dial <b>988 then press 1</b>, or text <a href="sms:838255">838255</a>.
+  </footer>
+</main>
+<script src="/art.js"></script>
+<script src="/scene3d.js"></script>
+<script src="/lay.js"></script>
+<script src="/idle.js"></script>
+<script src="/scenery.js"></script>
+<script src="/rooms.js"></script>
+<script src="/world.js"></script>
+<script src="/voice.js"></script>
+<script src="/sound.js"></script>
+<script src="/music.js"></script>
+<script src="/settings.js"></script>
+<script src="/friends.js"></script>
+<script src="/holding.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const SUIT = { S: 'spades', H: 'hearts', D: 'diamonds', C: 'clubs' };
+const FACE = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
+const SEATS = ['South', 'West', 'North', 'East'];
+let session = null, stream = null, poll = null, last = '', friends = null;
+
+// sessionStorage keeps one seat per tab and survives a refresh.
+const store = {
+  get: k => { try { return JSON.parse(sessionStorage.getItem(k)); } catch { return null; } },
+  set: (k, v) => { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+
+// A random ID kept in this browser so your stats follow you between visits.
+let pid = null;
+try { pid = localStorage.getItem('playerId'); } catch {}
+if (!/^[a-f0-9]{32}$/.test(pid)) {
+  pid = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+  try { localStorage.setItem('playerId', pid); } catch {}
+}
+
+// Voice needs other real players, so the solo page only explains where to find it.
+const iceServers = [];
+const voice = voiceChat({
+  box: document.getElementById('voice'), iceServers, send: (type, value) => act(type, value),
+  supported: !window.SOLO && !!window.RTCPeerConnection && !!navigator.mediaDevices?.getUserMedia,
+});
+if (!window.SOLO) fetch('/api/voice').then(r => r.json()).then(c => iceServers.push(...c.iceServers)).catch(() => {});
+
+sound.duckWhile(() => voice.open);
+music.connect(sound.context, () => voice.open);
+const settingsButton = () => el('button', { type: 'button', className: 'opts', textContent: 'Settings', onclick: openSettings });
+document.querySelector('#home .titlebar .lamp').before(settingsButton());
+function openSettings() { settings.open(!$('game').classList.contains('hidden')); }
+
+function el(tag, props = {}, ...kids) {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...kids);
+  return n;
+}
+
+const art = (html, className = '') => el('div', { className, innerHTML: html }); // only our own SVG goes in here
+let selected = null, lastView = null;
+
+// Draws our emblem, then swaps in public/insignia/<id>.png if the owner added one.
+function setEmblem(box, id, name) {
+  box.innerHTML = emblem(id, name);
+  const img = new Image();
+  img.alt = name + ' insignia';
+  img.onload = () => box.replaceChildren(img);
+  img.src = `/insignia/${id}.png`;
+}
+
+// 3D head picture of an avatar, or the flat drawing if this device has no 3D graphics.
+function portrait(i, className = '') {
+  const url = avatar3d(i);
+  if (!url) return art(avatar(i), className);
+  return el('div', { className }, el('img', { src: url, alt: '' }));
+}
+if (world) {
+  world.canvas.setAttribute('aria-label', 'Move the mouse, swipe or use the arrow keys to look around the room');
+  // Looking up lets your hand of cards sink a little, as it would.
+  world.onLook((side, down, away) => {
+    $('hand').style.translate = `0 ${Math.round(Math.min(22, Math.max(0, -down - .05) * 150))}px`;
+    $('ahead').hidden = !away;
+    shareLook();
+  });
+  $('ahead').onclick = () => world.lookAhead();
+  $('lock').onclick = () => settings.set('lock', !settings.values.lock);
+  $('view').append(world.canvas);
+  holdHand();
+} else $('scene').classList.add('flat');
+
+$('gear').onclick = openSettings;
+settings.build({ has3d: !!world, online: !window.SOLO, tryEffects: () => sound.preview(), leave: () => $('leave').click() });
+// Puts every choice into effect: once now, and again whenever one is changed.
+settings.use((want, changed) => {
+  const level = want.mute ? 0 : want.master / 100;
+  sound.setVolume(level * want.effects / 100);
+  music.set(level * want.music / 100);
+  voice.volume(level * want.voice / 100);
+  $('chatbox').classList.toggle('quiet', !want.popups);
+  if (!world) return;
+  world.prefs(want);
+  if (!changed || changed === 'lock') {
+    world.lock(want.lock);
+    $('lock').setAttribute('aria-pressed', want.lock);
+    $('lock').title = want.lock ? 'Unlock view' : 'Lock view';
+    if (want.lock) $('ahead').hidden = true;
+  }
+});
+
+// Each card's picture is drawn once and moved into place after that: the portraits are detailed.
+const pictures = new Map();
+function card(c, tag = 'div') {
+  const s = c[0], r = FACE[c.slice(1)] || c.slice(1);
+  if (!pictures.has(c)) pictures.set(c, el('div', { innerHTML: cardFace(c) }).firstElementChild);
+  const n = el(tag, { className: 'card' });
+  n.append(pictures.get(c));
+  n.setAttribute('aria-label', `${r} of ${SUIT[s]}`);
+  if (tag === 'div') n.setAttribute('role', 'img');
+  return n;
+}
+
+// Your cards are a fan pivoting just under your grip, with your hands round it (public/holding.js).
+// A narrow screen spreads them a little wider, so each one can still be tapped.
+let held = 0;
+function fan(v) {
+  const box = $('hand'), n = v.hand.length;
+  box.classList.toggle('mine', v.turn === v.you);
+  if (!n) { held = 0; holding.clear(); box.style.height = '0'; box.dataset.cover = 0; box.replaceChildren(); return place(); }
+  // cards shrink with a short window, so that the table still shows above them
+  const small = matchMedia('(max-width:600px)').matches;
+  const least = Math.min(small ? 68 : 88, Math.max(56, innerHeight * .17)); // smaller still when very short
+  const w = Math.round(Math.min(small ? 80 : 116, Math.max(least, innerHeight * (small ? .11 : .145))));
+  box.style.setProperty('--w', `${w}px`);
+  const width = box.clientWidth;
+  const narrow = width < 600;
+  // The cards all turn about one point at their foot, midway between your two thumbs, so both hands share
+  // them. With a full fan that point is a hair below the cards, which leaves more of each corner showing.
+  // A few cards need no such room, and sit further down into your grip.
+  const few = Math.max(0, Math.min(1, (10 - n) / 7));                      // none at ten cards, all at three
+  const inside = w * (narrow ? -.1 + .28 * few : -.04 + .22 * few);
+  const apart = n > 1 ? Math.min(14, (narrow ? 120 : 112) / (n - 1)) : 0;    // degrees from one card to the next
+  const rise = 1.72 * w, height = rise + 1.87 * w + 10;          // the grip is rise above the bottom edge, for your wrists and sleeves
+  const hand = w * (narrow ? .78 : .9);                                    // the size your hands are drawn
+  const sink = .2 * w;                                                     // how far down into your grip the fan sits
+  const grip = height - rise, pivot = grip - .22 * hand + sink, foot = pivot + inside; // all measured down from the top
+  box.style.height = `${height}px`;
+  box.dataset.cover = narrow ? height : rise + 1.4 * w;
+  held = n;
+  // Where each card sat before, so the fan can close up smoothly.
+  const was = new Map([...box.querySelectorAll('.card')].map(c => [c.dataset.code, { left: c.style.left, top: c.style.top, transform: c.style.transform }]));
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const touch = matchMedia('(pointer: coarse)').matches;
+  const turns = v.hand.map((_, i) => (i - (n - 1) / 2) * apart);
+  const cards = v.hand.map((c, i) => {
+    const turn = turns[i], rad = turn * Math.PI / 180;
+    const live = v.legal.includes(c);
+    const node = card(c, v.phase === 'playing' ? 'button' : 'div');
+    node.style.left = `${width / 2 - w / 2}px`;
+    node.style.top = `${foot - 1.4 * w}px`;
+    node.style.transformOrigin = `50% ${1.4 * w - inside}px`;
+    node.style.transform = `rotate(${turn}deg)`;
+    node.style.setProperty('--lx', `${Math.sin(rad) * .24 * w}px`);
+    node.style.setProperty('--ly', `${-Math.cos(rad) * .24 * w}px`);
+    node.dataset.code = c;
+    const from = was.get(c), to = { left: node.style.left, top: node.style.top, transform: node.style.transform };
+    if (from && !still) node.animate([from, to], { duration: 400, easing: 'ease' });
+    if (v.phase !== 'playing') return node;
+    node.disabled = !live;
+    if (live && c === selected) node.classList.add('up');
+    node.onclick = () => {
+      // With confirming on (as it starts on a touch screen), the first tap lifts the card and the second plays it.
+      if (settings.values.confirm && selected !== c) { selected = c; fan(v); $('status').textContent = `${touch ? 'Tap' : 'Click'} the raised card again to play it.`; }
+      else { selected = null; act('play', c); }
+    };
+    return node;
+  });
+  const hands = holding.show({ who: v.seats[v.you].avatar, n, W: width, H: Math.round(height), w: hand, gx: width / 2, gy: grip,
+    cards: { x: width / 2, y: pivot, w, inside, turns } });
+  box.querySelectorAll('.card').forEach(old => old.remove());
+  if (!hands) box.replaceChildren(...cards); // no 3D graphics: just the cards
+  else {
+    if (hands[0].parentNode !== box) box.replaceChildren(...hands);
+    hands[1].before(...cards);
+  }
+  place();
+}
+// Once the cards are dealt at a table, scrolls so that the whole view is on screen, sleeves and all.
+let framed = '';
+function frame(v) {
+  if (v.phase === 'waiting' || framed === v.id || !$('scene').classList.contains('held')) return;
+  framed = v.id;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  requestAnimationFrame(() => {
+    // only as far as it takes to see the foot of the view and the buttons under it
+    const box = $('scene').getBoundingClientRect(), top = box.top + scrollY - 4;
+    const under = matchMedia('(max-width:600px)').matches ? 200 : 110; // status and buttons
+    scrollTo({ top: Math.min(top, Math.max(scrollY, box.bottom + scrollY + under - innerHeight)), behavior: still ? 'auto' : 'smooth' });
+  });
+}
+
+// Tells the 3D room how much of the bottom your hand covers, so the table sits above it.
+function place() {
+  if (!world) return;
+  const held = $('scene').classList.contains('held');
+  $('scene').dataset.hand = held ? +$('hand').dataset.cover || 0 : 0;
+  world.repaint();
+}
+function holdHand() {
+  $('scene').classList.add('held');
+  $('scene').append($('hand'));
+  if (lastView) fan(lastView); else place();
+}
+addEventListener('resize', () => { if (session && lastView) fan(lastView); });
+
+let myAvatar = 0;
+function pickAvatar(i) {
+  myAvatar = PEOPLE[i] ? i : 0;
+  store.set('avatar', myAvatar);
+  [...$('avatars').children].forEach((b, n) => b.setAttribute('aria-pressed', n === myAvatar));
+  // The flat drawing shows at once, the 3D head a moment later.
+  $('face').replaceChildren(art(avatar(myAvatar), 'thumb'));
+  setTimeout(() => $('face').replaceChildren(portrait(myAvatar, 'thumb')), 40);
+}
+
+// A free web host forgets everything when it naps, so the browser keeps a sealed copy of your record for it.
+const keep = save => { if (save) try { localStorage.setItem('save', save); } catch {} };
+async function post(url, body) {
+  if (body.pid) try { body = { ...body, save: localStorage.getItem('save') || undefined }; } catch {}
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const out = await r.json();
+    keep(out.save);
+    delete out.save; // it changes every time, which would look like news
+    return out;
+  } catch { return { error: 'Cannot reach the server. Check your connection.' }; }
+}
+
+async function act(type, value) {
+  const out = await post('/api/action', { ...session, type, value });
+  if (out.error) $('status').textContent = out.error;
+  return !out.error;
+}
+
+let room = 'easy', rooms = [];
+const BRANCHES = [
+  ['Army', ['easy', 'hellfighters', '442nd', 'sixtripleeight', 'bigredone', 'tenthmountain']],
+  ['Marine Corps', ['devildogs', 'blacksheep']],
+  ['Navy and Coast Guard', ['jollyrogers', 'seabees', 'greenland']],
+  ['Air Force', ['tuskegee']],
+];
+async function loadLobbies() {
+  let list;
+  try { list = await (await fetch('/api/lobbies')).json(); } catch { return; }
+  rooms = list;
+  const json = JSON.stringify([list, room]);
+  if (json === last) return; // don't rebuild under someone's finger
+  last = json;
+  const cards = new Map(list.map(l => [l.id, roomCard(l)]));
+  const listed = BRANCHES.flatMap(([, ids]) => ids);
+  const groups = [...BRANCHES, ['More rooms', list.map(l => l.id).filter(id => !listed.includes(id))]];
+  $('lobbies').replaceChildren(...groups.flatMap(([branch, ids]) => {
+    const here = ids.map(id => cards.get(id)).filter(Boolean);
+    if (!here.length) return [];
+    return [el('h3', { className: 'group' }, branch, el('span', { textContent: `${here.length} ${here.length === 1 ? 'room' : 'rooms'}` })),
+      el('div', { className: 'grid' }, ...here)];
+  }));
+  function roomCard(l) {
+    const count = l.seats.filter(s => s && !s.bot).length;
+    const [lamp, word] = count === 4 ? ['full', 'Full'] : l.playing ? ['busy', 'In game'] : ['', 'Open'];
+    const badge = el('span', { className: 'badge' });
+    setEmblem(badge, l.id, l.name);
+    const row = el('button', { type: 'button' }, badge,
+      el('span', { className: 'rname', textContent: l.name }, el('small', { textContent: l.blurb })),
+      el('span', { className: 'state' }, el('span', {}, el('span', { className: 'lamp ' + lamp }), word), el('span', { className: 'dim', textContent: `${count}/4 players` })));
+    row.setAttribute('aria-expanded', room === l.id);
+    row.onclick = () => { room = room === l.id ? null : l.id; loadLobbies(); };
+    if (room !== l.id) return el('div', { className: 'room' }, row);
+    const seats = l.seats.map((s, i) => {
+      const taken = s && !s.bot;
+      const b = el('button', { disabled: taken },
+        ...(taken ? [portrait(s.avatar, 'mini')] : []), el('span', { textContent: taken ? s.name : `Sit ${SEATS[i]}` }));
+      b.onclick = () => join(l.id, i);
+      return b;
+    });
+    return el('div', { className: 'room' }, row, el('div', { className: 'seats' }, ...seats));
+  }
+}
+
+// Call sign and unit are remembered between visits; the server keeps the roster.
+const remember = name => { try { localStorage.setItem('callsign', name); } catch {} };
+let shownClans = '';
+async function loadClans() {
+  // Sending the call sign keeps your roster entry current. A half-typed one is not sent.
+  const callsign = document.activeElement === $('name') ? '' : $('name').value.trim();
+  const list = await post('/api/clans', { pid, callsign });
+  if (!Array.isArray(list)) return;
+  const snapshot = JSON.stringify(list);
+  if (snapshot === shownClans) return; // leaves the buttons alone when nothing changed
+  shownClans = snapshot;
+  const mine = list.find(c => c.roster.some(m => m.you));
+  $('mytag').textContent = mine ? `Unit [${mine.tag}] ${mine.name}` : 'No unit yet';
+  $('myclan').textContent = mine ? `You play for [${mine.tag}] ${mine.name}.` : 'Join a unit or start one. Your tag shows next to your call sign.';
+  // Your own clan is listed first.
+  if (mine) list.unshift(...list.splice(list.indexOf(mine), 1));
+  $('clanrows').replaceChildren(...list.flatMap(c => {
+    const b = el('button', { type: 'button', textContent: c === mine ? 'Leave' : 'Join' });
+    b.onclick = () => wear(c === mine ? null : c.tag);
+    const names = c.roster.map(m => `${m.rank} ${m.name}${m.you ? ' (you)' : ''}`).join(', ');
+    return [
+      el('tr', {}, el('td', { textContent: `[${c.tag}] ${c.name}` }), el('td', { textContent: c.wins }), el('td', { textContent: c.losses }), el('td', {}, b)),
+      el('tr', {}, el('td', { colSpan: 4, className: 'dim', textContent: c.roster.length ? `Roster (${c.roster.length}): ${names}` : 'Roster: no members yet' })),
+    ];
+  }));
+  if (!list.length) $('clanrows').append(el('tr', {}, el('td', { colSpan: 4, className: 'empty', textContent: 'No units yet. Create the first one above.' })));
+}
+async function wear(tag) {
+  const callsign = $('name').value.trim();
+  const out = await post('/api/member', { pid, tag, callsign });
+  $('error').textContent = out.error || '';
+  if (out.error) { if (!callsign) $('name').focus(); return; }
+  remember(callsign);
+  loadClans();
+}
+$('newclan').onsubmit = async e => {
+  e.preventDefault();
+  const out = await post('/api/clan', { tag: $('clantag').value, name: $('clanname').value, pid, callsign: $('name').value.trim() });
+  $('error').textContent = out.error || '';
+  if (out.error) return;
+  $('newclan').reset();
+  wear(out.tag);
+};
+
+async function loadStats() {
+  const s = await post('/api/stats', { pid });
+  if (s.error) return;
+  $('myrank').textContent = s.title;
+  $('myxp').textContent = s.next ? `${s.xp} XP, ${s.next.need} to ${s.next.title}` : `${s.xp} XP, top rank`;
+  $('mybar').style.width = s.next ? `${Math.round((s.xp - s.floor) / (s.xp + s.next.need - s.floor) * 100)}%` : '100%';
+  const rate = (a, b) => (b ? `${a} of ${b} (${Math.round(a / b * 100)}%)` : 'None yet');
+  $('statrows').replaceChildren(...[
+    ['Rank', [['Current', `${s.title} (${s.rank})`], ['Experience', `${s.xp} XP`], ['Next rank', s.next ? `${s.next.title} in ${s.next.need} XP` : 'Top rank reached']]],
+    ['Games', [['Finished', s.games], ['Wins', s.wins], ['Losses', s.losses], ['Win rate', s.games ? `${Math.round(s.wins / s.games * 100)}%` : 'None yet'],
+      ['Current win streak', s.streak], ['Best win streak', s.bestStreak], ['Left early', s.left]]],
+    ['At the table', [['Hands played', s.hands], ['Tricks taken', s.tricks], ['Partner bids made', rate(s.bidsMade, s.bids)], ['Nils made', rate(s.nilsMade, s.nils)]]],
+  ].map(([title, rows]) => el('div', { className: 'box' }, el('h3', { textContent: title }),
+    el('table', { className: 'score' }, el('tbody', {}, ...rows.map(([k, v]) => el('tr', {}, el('th', { scope: 'row', textContent: k }), el('td', { textContent: v }))))))));
+}
+
+function showView(view) {
+  if (view === 'stats') loadStats();
+  if (view === 'clans') loadClans();
+  if (view === 'friends') friends.refresh();
+  for (const b of document.querySelectorAll('.rail [data-view]')) {
+    const on = b.dataset.view === view;
+    $('view-' + b.dataset.view).classList.toggle('hidden', !on);
+    if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  }
+}
+for (const b of document.querySelectorAll('.rail [data-view]')) b.onclick = () => showView(b.dataset.view);
+$('face').onclick = () => showView('soldier');
+
+// Autoplay joins the busiest table that has room; on an empty one, computers fill in.
+$('autoplay').onclick = async () => {
+  await loadLobbies();
+  const humans = l => l.seats.filter(s => s && !s.bot).length;
+  const best = rooms.filter(l => humans(l) < 4)
+    .sort((a, b) => (humans(b) > 0 && !b.playing) - (humans(a) > 0 && !a.playing) || humans(b) - humans(a))[0];
+  if (!best) { $('error').textContent = 'Every table is full right now.'; return; }
+  const alone = !humans(best);
+  await join(best.id, best.seats.findIndex(s => !s || s.bot));
+  if (session && alone) await act('bots');
+};
+
+async function join(lobby, seat) {
+  const name = $('name').value.trim();
+  remember(name);
+  const out = await post('/api/join', { lobby, seat, name, avatar: myAvatar, pid });
+  $('error').textContent = out.error || '';
+  if (out.error) { if (!name) $('name').focus(); return; }
+  session = { lobby, token: out.token };
+  store.set('session', session);
+  open();
+}
+
+function open() {
+  clearInterval(poll);
+  $('home').classList.add('hidden');
+  $('game').classList.remove('hidden');
+  stream = new EventSource('/api/events?' + new URLSearchParams(session));
+  // Who is sitting here can change at any moment, so the friends list is checked when it does.
+  let seated = '';
+  stream.onmessage = e => {
+    const { save, ...v } = JSON.parse(e.data);
+    keep(save);
+    render(v); voice.update(v); sound.hear(v);
+    const names = JSON.stringify(v.seats.map(s => s && s.name));
+    if (names !== seated) { seated = names; friends?.refresh(); }
+  };
+  stream.addEventListener('signal', e => voice.signal(JSON.parse(e.data)));
+  stream.addEventListener('look', e => {
+    const { seat, look } = JSON.parse(e.data);
+    if (world && lastView) world.look((seat - lastView.you + 4) % 4, look);
+  });
+  sentLook = '';
+  shareLook();
+  stream.addEventListener('gone', () => home('Your seat at that table has closed.'));
+  stream.onerror = () => {
+    $('status').textContent = 'Reconnecting…';
+    if (stream.readyState === EventSource.CLOSED) setTimeout(() => { if (session) { stream.close(); open(); } }, 3000);
+  };
+}
+
+// Tells the others at the table where you are looking, a few times a second at most.
+let sentLook = '', lookTimer = 0;
+function shareLook() {
+  if (lookTimer || !world || window.SOLO) return;
+  lookTimer = setTimeout(() => {
+    lookTimer = 0;
+    const value = world.gaze(), now = JSON.stringify(value);
+    if (!session || now === sentLook) return;
+    sentLook = now;
+    post('/api/action', { ...session, type: 'look', value });
+  }, 150);
+}
+
+function home(message = '') {
+  framed = '';
+  voice.reset();
+  sound.hear(null);
+  if (world) world.lookAhead();
+  openChat(false);
+  settings.close();
+  friends?.close();
+  heardAt = null;
+  if (stream) stream.close();
+  session = null;
+  store.set('session', null);
+  $('game').classList.add('hidden');
+  $('home').classList.remove('hidden');
+  $('error').textContent = message;
+  last = '';
+  loadLobbies();
+  loadStats();
+  clearInterval(poll);
+  poll = setInterval(loadLobbies, 3000);
+}
+
+function render(v) {
+  const me = v.you, name = i => v.seats[i] ? v.seats[i].name : 'Open seat';
+  const mine = v.turn === me;
+  lastView = v;
+  if (!v.legal.includes(selected)) selected = null;
+  $('title').textContent = v.lobby;
+
+  const teams = [me % 2, 1 - me % 2];
+  $('score').replaceChildren(
+    el('tr', {}, ...['Team', 'Score', 'Bags'].map(t => el('th', { textContent: t }))),
+    ...teams.map((t, i) => el('tr', {},
+      el('td', { textContent: `${i ? 'Them' : 'Us'}: ${name(t)} & ${name(t + 2)}` }),
+      el('td', { textContent: v.scores[t] }), el('td', { textContent: v.bags[t] }))));
+
+  const spots = [0, 1, 2, 3].map(p => {
+    const i = (me + p) % 4, s = v.seats[i];
+    let line = '';
+    if (v.phase !== 'waiting') {
+      line = v.bids[i] === null ? 'Bidding…' : `Bid ${v.bids[i] || 'Nil'} · Took ${v.tricks[i]}`;
+    }
+    return el('div', { className: `who p${p}` + (v.turn === i ? ' turn' : '') },
+      el('b', { textContent: name(i).replace(/ \(computer\)$/, '') + (p === 0 ? ' (you)' : '') }),
+      el('div', { className: 'dim' }, ...(s && s.bot ? [el('span', { className: 'cpu', textContent: 'CPU. ' })] : []), (s && !s.bot && s.away ? 'Disconnected. ' : '') + line));
+  });
+  $('seats').replaceChildren(...spots);
+  const onTable = v.trick.map(t => ({ spot: (t.seat - me + 4) % 4, card: t.card }));
+  $('scene').setAttribute('aria-label', v.trick.length
+    ? 'On the table: ' + v.trick.map(t => `${name(t.seat)} played ${FACE[t.card.slice(1)] || t.card.slice(1)} of ${SUIT[t.card[0]]}`).join(', ')
+    : 'The card table. No cards played yet.');
+  if (world) {
+    world.show({
+      id: v.id, lobby: v.lobby, trick: onTable,
+      players: [0, 1, 2, 3].map(p => { const i = (me + p) % 4; return { seat: v.seats[i], turn: v.turn === i, cards: v.cardsLeft[i] }; }),
+    }, spots);
+  } else {
+    $('trick').replaceChildren(...v.trick.map(t => card(t.card)));
+  }
+
+  const actions = [];
+  let status = '';
+  if (v.phase === 'waiting') {
+    status = 'Waiting for players…';
+    actions.push(el('button', { className: 'primary', textContent: 'Fill empty seats with computer players', onclick: () => act('bots') }));
+  } else if (v.phase === 'bidding') {
+    status = mine ? 'Your bid: how many tricks will you take?' : `${name(v.turn)} is bidding…`;
+    if (mine) for (let n = 0; n <= 13; n++) actions.push(el('button', { textContent: n || 'Nil', onclick: () => act('bid', n) }));
+  } else if (v.phase === 'playing') {
+    status = v.turn === null ? 'Trick complete' : mine ? 'Your turn. Pick a card.' : `${name(v.turn)} is playing…`;
+    if (mine && !v.trick.length && !v.spadesBroken) status += ' Spades are not broken yet.';
+  } else {
+    const [us, them] = teams.map(t => `${v.summary[t].notes.join(', ')}`);
+    status = v.phase === 'handover' ? 'Hand over. Next deal coming up.' : v.winner === me % 2 ? 'Your team wins!' : 'The other team wins.';
+    actions.push(el('div', { className: 'box' }, el('div', { textContent: 'Us: ' + us }), el('div', { textContent: 'Them: ' + them })));
+    if (v.phase === 'gameover') actions.push(el('button', { className: 'primary', textContent: 'Play again', onclick: () => act('again') }));
+  }
+  $('status').textContent = status;
+  $('actions').replaceChildren(...actions);
+
+  fan(v);
+  frame(v);
+
+  showChat(v);
+}
+
+// Only what is new pops up; the rest waits behind the Chat button.
+let heard = [], heardAt = null;
+function showChat(v) {
+  const log = $('log'), lines = v.chat.map(m => JSON.stringify(m)), arriving = heardAt !== v.id;
+  if (arriving) { heard = []; heardAt = v.id; log.replaceChildren(); }
+  // The list only ever grows at the end and drops from the front, so find where the old one carries on.
+  let kept = Math.min(heard.length, lines.length);
+  while (kept && heard.slice(-kept).join() !== lines.slice(0, kept).join()) kept--;
+  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
+  while (log.children.length > kept) log.firstChild.remove();
+  for (const m of v.chat.slice(kept)) {
+    const line = m.from ? el('div', {}, el('b', { textContent: m.from + ': ' }), m.text) : el('div', { className: 'dim', textContent: m.text });
+    if (!arriving) {
+      line.classList.add('fresh');
+      setTimeout(() => line.classList.remove('fresh'), 10000);
+    }
+    log.append(line);
+  }
+  heard = lines;
+  if (atEnd) log.scrollTop = log.scrollHeight;
+}
+
+function openChat(open) {
+  $('chatbox').classList.toggle('open', open);
+  $('chat').hidden = !open;
+  $('say').setAttribute('aria-expanded', open);
+  $('say').title = open ? 'Close chat (Esc)' : 'Chat (Enter)';
+  if (open) { $('log').scrollTop = $('log').scrollHeight; $('msg').focus({ preventScroll: true }); } else $('msg').blur();
+}
+$('say').onclick = () => openChat($('chat').hidden);
+// Esc at the table closes the chat if it is open, and otherwise opens the settings.
+addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || settings.isOpen || document.querySelector('dialog[open]') || $('game').classList.contains('hidden')) return;
+  e.preventDefault(); // or the same key press would shut the menu again
+  if (!$('chat').hidden) openChat(false); else openSettings();
+});
+// Enter starts typing from anywhere at the table, unless it is already meant for a button or a box.
+addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || $('game').classList.contains('hidden') || e.target.closest?.('button, input, textarea, select, a, dialog')) return;
+  e.preventDefault();
+  openChat(true);
+});
+
+$('leave').onclick = async () => { await act('leave'); home(); };
+$('chat').onsubmit = async e => {
+  e.preventDefault();
+  const text = $('msg').value;
+  if (text.trim() && await act('chat', text)) $('msg').value = '';
+};
+
+try { $('name').value = localStorage.getItem('callsign') || ''; } catch {}
+$('name').oninput = () => remember($('name').value.trim()); // saved as you type
+$('name').onchange = () => loadClans();
+loadClans();
+// Picks up other members' new names while the roster is on screen.
+setInterval(() => {
+  if (!session && !$('view-clans').classList.contains('hidden')) loadClans();
+}, 3000);
+$('avatars').replaceChildren(...PEOPLE.map((p, i) => {
+  const b = el('button', { type: 'button' }, art(avatar(i), 'thumb'), p[0]);
+  b.onclick = () => pickAvatar(i);
+  return b;
+}));
+// The 3D pictures replace the flat ones one by one once the menu is up: each head has a lot of hair to grow.
+(function develop(i) {
+  if (i < PEOPLE.length) setTimeout(() => { $('avatars').children[i].firstChild.replaceWith(portrait(i, 'thumb')); develop(i + 1); }, 30);
+})(0);
+pickAvatar(store.get('avatar') || 0);
+session = store.get('session');
+friends = friendsList({
+  view: $('view-friends'), tab: document.querySelector('.rail [data-view=friends]'), button: $('pals'), solo: !!window.SOLO, post, join,
+  // A call sign still being typed is not sent.
+  me: () => ({ pid, callsign: document.activeElement === $('name') ? '' : $('name').value.trim(), ...session }),
+});
+if (session) open(); else home();
+</script>
+</body>
+</html>
