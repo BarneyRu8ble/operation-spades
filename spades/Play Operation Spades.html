@@ -206,6 +206,86 @@
     .grid { grid-template-columns:1fr; } #avatars { grid-template-columns:repeat(4,minmax(0,1fr)); } }
   footer { margin:24px 0 8px; text-align:center; }
   a { color:var(--brass); }
+  @media (max-width:999px) { #lobbies .branch + .branch .group { margin-top:10px; } }
+  /* On a computer the branches stand side by side, so every room is in view at once. */
+  @media (min-width:1000px) {
+    body:not(.playing) main { max-width:1240px; padding:10px 16px 4px; }
+    #home .titlebar { padding:5px 14px; margin-bottom:8px; } #home .deploy { padding:8px 12px; } #home .rail { margin:8px 0; }
+    #home .hint { padding:4px 12px; font-size:.9em; }
+    #lobbies { display:grid; grid-template-columns:2fr 1fr 1fr; gap:4px 14px; align-items:start; }
+    #lobbies .branch:nth-child(1), #lobbies .branch:nth-child(3) { grid-row:1 / 3; }
+    #lobbies .branch:nth-child(3) { grid-column:3; }
+    #lobbies .branch:nth-child(n+2) .grid { grid-template-columns:1fr; }
+    body:not(.playing) footer { margin:8px 0 0; font-size:.8em; }
+  }
+  /* At the table, everything fits the window: a slim bar on top, and the table filling the rest. Nothing scrolls. */
+  body.playing { overflow:hidden; }
+  body.playing main { max-width:none; height:100vh; height:100dvh; padding:0; display:flex; flex-direction:column; }
+  body.playing footer { margin:0; padding:1px 8px; font-size:13px; line-height:1.4; flex:none; }
+  #game { flex:1; min-height:0; display:flex; flex-direction:column; }
+  #bar { flex:none; display:flex; align-items:center; gap:6px 14px; padding:5px 10px; background:#06191c; border-bottom:2px solid var(--line); }
+  #bar h2 { font-size:1.25em; white-space:nowrap; }
+  #bar button { min-height:34px; padding:2px 10px; font-size:.8em; white-space:nowrap; }
+  #score { display:flex; gap:8px; }
+  .team { display:flex; align-items:center; gap:10px; padding:2px 10px; border:1px solid var(--line); border-radius:4px; background:var(--panel); line-height:1.2; white-space:nowrap; }
+  .team.us { border-color:var(--brass); }
+  .team > b { color:var(--brass); text-transform:uppercase; }
+  .team span { font-size:.72em; color:var(--dim); text-align:center; }
+  .team span b { display:block; font-size:1.5em; line-height:1.1; font-weight:600; color:var(--ink); }
+  .team span.made b { color:#62dc9c; }
+  #voice { flex:1; min-width:0; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; }
+  #voice > :first-child { margin-left:auto; } /* to the right, yet still scrolls from the first button */
+  #voice > button { flex:none; }
+  #voice .hint { margin:0 0 0 auto; padding:2px 8px; font-size:.72em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #game #scene { flex:1; min-height:0; height:auto; margin:0; border-radius:0; }
+  /* What you are asked, your bids and the result of each hand lie on the table, just above your cards. */
+  #dock { position:absolute; left:50%; translate:-50% 0; bottom:calc(var(--cover, 0px) + 10px); z-index:3; width:max-content; max-width:calc(100% - 12px);
+    display:flex; flex-direction:column; align-items:center; gap:6px; pointer-events:none; }
+  #dock #status { margin:0; min-height:0; padding:2px 14px; border-radius:999px; background:#041012d9; font-size:1em; }
+  #dock #status:empty { display:none; }
+  #dock #actions { margin:0; pointer-events:auto; }
+  #dock #actions:empty { display:none; }
+  #dock.bid #actions { display:grid; grid-template-columns:repeat(7, 46px); gap:5px; padding:7px; border:1px solid var(--brass); border-radius:10px; background:#041012d9; }
+  #dock.bid #actions button { min-width:0; min-height:40px; padding:0; }
+  #dock.over { bottom:auto; top:50%; translate:-50% -50%; padding:8px 12px 12px; border:1px solid var(--line); border-radius:12px; background:#041012e6; }
+  #dock.over #status { background:none; }
+  .results { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .result { min-width:210px; padding:10px 14px; border:2px solid var(--line); border-radius:10px; background:#06191cf0; text-align:center; line-height:1.35; }
+  .result.us { border-color:var(--brass); }
+  .result h3 { margin:0; color:var(--brass); font-size:1em; font-weight:600; text-transform:uppercase; letter-spacing:.06em; }
+  .result .took { font-size:1.5em; font-weight:600; }
+  .result .dim { font-size:.82em; }
+  .result .total { margin-top:4px; padding-top:4px; border-top:1px solid var(--line); }
+  /* Without 3D graphics your cards lie below the table, and the tags keep clear of the bids. */
+  #game > #hand { flex:none; width:100%; }
+  .flat .p0 { left:8px; top:8px; bottom:auto; } .flat .p1, .flat .p3 { top:60px; }
+  /* Your own tag sits by your cards, over your sleeve. */
+  .who.p0 { z-index:4; }
+  @media (max-width:900px) { #voice .hint { display:none; } }
+  @media (max-width:600px) {
+    #bar { flex-wrap:wrap; padding:4px 6px; gap:4px 6px; }
+    #bar h2 { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; font-size:1em; }
+    #leave { order:2; margin:0; } #voice { order:1; flex:0 1 auto; } #voice:has(button + button) { order:4; flex:1 0 100%; } #score { order:3; width:100%; gap:5px; }
+    .team { flex:1; justify-content:space-between; gap:4px; padding:1px 7px; font-size:.86em; }
+    #dock.bid #actions { grid-template-columns:repeat(7, minmax(0, 44px)); gap:4px; padding:5px; }
+    #dock #status { font-size:.9em; }
+    .results { gap:6px; } .result { min-width:0; padding:8px; font-size:.88em; }
+  }
+  /* A phone on its side: every line counts. */
+  @media (max-height:480px) {
+    #bar { padding:2px 8px; } #bar button { min-height:30px; }
+    .team span { display:flex; gap:4px; align-items:baseline; } .team span b { font-size:1.2em; }
+    #dock #status { font-size:.85em; padding:0 12px; }
+    #bar h2 { display:none; }
+    /* beside your cards rather than above them, so the table and your hand both stay in view */
+    #dock:not(.over) { left:8px; translate:none; bottom:58px; max-width:34%; }
+    #dock.bid { left:auto; right:8px; bottom:8px; max-width:none; }
+    #dock.bid #actions { grid-template-columns:repeat(4, 42px); gap:4px; padding:5px; }
+    #dock.bid #actions button { min-height:34px; }
+    #dock:not(.over) #status { border-radius:10px; }
+    #dock.over { padding:4px 10px 8px; gap:3px; } #dock.over #actions { gap:8px; }
+    .result { padding:5px 12px; font-size:.85em; }
+  }
 </style>
 </head>
 <body>
@@ -276,9 +356,8 @@
   </section>
 
   <section id="game" class="hidden">
-    <div class="titlebar"><h2 id="title"></h2><button id="leave">Leave table</button></div>
-    <div class="box"><table class="score" id="score"></table></div>
-    <div id="voice" class="row" role="group" aria-label="Voice chat" style="margin-top:10px"></div>
+    <div id="bar"><h2 id="title"></h2><div id="score"></div>
+      <div id="voice" class="row" role="group" aria-label="Voice chat"></div><button id="leave">Leave table</button></div>
     <div id="scene"><div id="view"></div><div id="seats"></div><div id="trick"></div><div id="camera"><button type="button" id="ahead" aria-label="Look ahead" title="Look ahead" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M11 2h2v2.1a8 8 0 0 1 6.9 6.9H22v2h-2.1a8 8 0 0 1-6.9 6.9V22h-2v-2.1A8 8 0 0 1 4.100 13H2v-2h2.100A8 8 0 0 1 11 4.100zm1 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm0 3.500a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5z"/></svg></button><button type="button" id="lock" aria-label="Lock view" title="Lock view" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" class="loose"><path d="M9 10h9a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h1V7a5 5 0 0 1 9.800-1.400l-1.900.600A3 3 0 0 0 9 7z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true" class="shut"><path d="M7 10V8a5 5 0 0 1 10 0v2h1a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zm2 0h6V8a3 3 0 0 0-6 0z"/></svg></button><button type="button" id="pals" aria-label="Friends" title="Friends"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-3.900 0-7 2.200-7 5v2h14v-2c0-2.800-3.100-5-7-5zm8-2.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm.500 2c-.800 0-1.500.100-2.200.400 1.600 1.200 2.700 2.900 2.700 5.100v2h5v-2c0-3-2.500-5.500-5.500-5.500z"/></svg></button><button type="button" id="say" aria-label="Chat" title="Chat (Enter)" aria-expanded="false" aria-controls="chatbox"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></svg></button><button type="button" id="gear" aria-label="Settings" title="Settings (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 2h3.4l.5 2.7 1.7.7 2.3-1.5 2.4 2.4-1.5 2.3.7 1.7 2.7.5v3.4l-2.7.5-.7 1.7 1.5 2.3-2.4 2.4-2.3-1.5-1.7.7-.5 2.7h-3.4l-.5-2.7-1.7-.7-2.3 1.5-2.4-2.4 1.5-2.3-.7-1.7-2.7-.5v-3.4l2.7-.5.7-1.7-1.5-2.3 2.4-2.4 2.3 1.5 1.7-.7zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"/></svg></button></div>
       <div id="chatbox">
         <div id="log" role="log" aria-label="Table chat"></div>
@@ -287,9 +366,11 @@
           <button>Send</button>
         </form>
       </div>
+      <div id="dock">
+        <div id="status" role="status" aria-live="polite"></div>
+        <div id="actions" class="row"></div>
+      </div>
     </div>
-    <div id="status" role="status" aria-live="polite"></div>
-    <div id="actions" class="row"></div>
     <div id="hand" aria-label="Your cards"></div>
   </section>
 
@@ -5751,7 +5832,7 @@ const world = (() => {
     const pts = [[-R - edge, .9, 0], [R + edge, .9, 0], [0, 1.45, -R], [-1.15, TOP, 1.95], [1.15, TOP, 1.95]].map(view);
     const us = pts.map(p => p[0] / -p[2]), vs = pts.map(p => p[1] / -p[2]);
     const [u0, u1, v0, v1] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
-    const side = narrow ? 0 : 10, top = 62, bottom = Math.max(48, +canvas.parentElement.parentElement.dataset.hand - 10 || 0); // room for your hand
+    const side = narrow ? 0 : 10, top = H < 400 ? 40 : 62, bottom = Math.max(48, +canvas.parentElement.parentElement.dataset.hand - 10 || 0); // room for your hand
     const f = Math.min((W - side * 2) / (u1 - u0), (H - top - bottom) / (v1 - v0));
     const sx = f / (W / 2), sv = f / (H / 2);
     const ox = -(u0 + u1) / 2 * sx, oy = (bottom - top) / H - (v0 + v1) / 2 * sv;
@@ -5973,18 +6054,21 @@ const world = (() => {
     place();
   }
 
-  // Name tags follow their chairs: above each head, and yours in the top corner.
+  // Name tags follow their chairs: above each head, and yours beside your cards.
   function place() {
     if (!lastCam) return;
     const { W, H, project } = lastCam;
+    const cards = +canvas.parentElement.parentElement.dataset.hand || 0;
     labels.forEach((label, p) => {
       const [pos] = SEATS[p];
       label.style.whiteSpace = p ? '' : 'nowrap'; // your own tag stays two short lines
       const w = label.offsetWidth, h = label.offsetHeight;
+      // Yours is just left of your fan where there is room, and otherwise in the corner.
+      const mine = W >= 900 && cards ? [W / 2 - .56 * cards - w / 2, H - .6 * cards] : [w / 2 + 8, H - 8 - h];
       // On a phone the tag across the table sits closer to its head, clear of the banner.
-      const [x, y] = p ? project([pos[0], p === 2 && W < 600 ? 1.02 : 1.45, pos[2]]) : [w / 2 + 8, 8];
+      const [x, y] = p ? project([pos[0], p === 2 && W < 600 ? 1.02 : 1.45, pos[2]]) : mine;
       label.style.left = `${Math.max(2, Math.min(W - w - 2, x - w / 2))}px`;
-      const min = p ? (W < 600 ? 72 : 58) : 2; // below your own tag
+      const min = !p ? 2 : W < 600 || x + w / 2 > W - 200 ? 48 : 8; // clear of the buttons in the corner
       label.style.top = `${Math.max(min, Math.min(H - h - 2, p ? y - h : y))}px`;
     });
   }
@@ -6007,7 +6091,7 @@ const world = (() => {
   const beyondRest = v => Math.sign(v) * within((Math.abs(v) - .12) / .88, 0, 1); // the middle holds still
   function follow(e) {
     if (!state || !canvas.offsetParent) return;
-    if (e.target.closest?.('#chatbox, #camera, dialog')) return; // reading, typing or choosing: hold still
+    if (e.target.closest?.('#chatbox, #camera, #actions, dialog')) return; // reading, typing or choosing: hold still
     const r = canvas.getBoundingClientRect(), cards = +canvas.parentElement.parentElement.dataset.hand || 0;
     const floor = r.bottom - cards;
     if (e.clientY > floor) return look(0, 0, false);
@@ -7552,7 +7636,7 @@ function fan(v) {
   const few = Math.max(0, Math.min(1, (10 - n) / 7));                      // none at ten cards, all at three
   const inside = w * (narrow ? -.1 + .28 * few : -.04 + .22 * few);
   const apart = n > 1 ? Math.min(14, (narrow ? 120 : 112) / (n - 1)) : 0;    // degrees from one card to the next
-  const rise = 1.72 * w, height = rise + 1.87 * w + 10;          // the grip is rise above the bottom edge, for your wrists and sleeves
+  const rise = (innerHeight <= 480 ? .8 : 1.72) * w, height = rise + 1.87 * w + 10;          // the grip is rise above the bottom edge, for your wrists and sleeves
   const hand = w * (narrow ? .78 : .9);                                    // the size your hands are drawn
   const sink = .2 * w;                                                     // how far down into your grip the fan sits
   const grip = height - rise, pivot = grip - .22 * hand + sink, foot = pivot + inside; // all measured down from the top
@@ -7597,25 +7681,13 @@ function fan(v) {
   }
   place();
 }
-// Once the cards are dealt at a table, scrolls so that the whole view is on screen, sleeves and all.
-let framed = '';
-function frame(v) {
-  if (v.phase === 'waiting' || framed === v.id || !$('scene').classList.contains('held')) return;
-  framed = v.id;
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  requestAnimationFrame(() => {
-    // only as far as it takes to see the foot of the view and the buttons under it
-    const box = $('scene').getBoundingClientRect(), top = box.top + scrollY - 4;
-    const under = matchMedia('(max-width:600px)').matches ? 200 : 110; // status and buttons
-    scrollTo({ top: Math.min(top, Math.max(scrollY, box.bottom + scrollY + under - innerHeight)), behavior: still ? 'auto' : 'smooth' });
-  });
-}
-
 // Tells the 3D room how much of the bottom your hand covers, so the table sits above it.
 function place() {
   if (!world) return;
   const held = $('scene').classList.contains('held');
-  $('scene').dataset.hand = held ? +$('hand').dataset.cover || 0 : 0;
+  const cover = held ? +$('hand').dataset.cover || 0 : 0;
+  $('scene').dataset.hand = cover;
+  $('scene').style.setProperty('--cover', `${cover}px`);
   world.repaint();
 }
 function holdHand() {
@@ -7623,7 +7695,8 @@ function holdHand() {
   $('scene').append($('hand'));
   if (lastView) fan(lastView); else place();
 }
-addEventListener('resize', () => { if (session && lastView) fan(lastView); });
+// The table fills whatever room the window leaves it, so the cards are laid out again whenever that changes.
+new ResizeObserver(() => { if (session && lastView) fan(lastView); }).observe($('scene'));
 
 let myAvatar = 0;
 function pickAvatar(i) {
@@ -7674,8 +7747,8 @@ async function loadLobbies() {
   $('lobbies').replaceChildren(...groups.flatMap(([branch, ids]) => {
     const here = ids.map(id => cards.get(id)).filter(Boolean);
     if (!here.length) return [];
-    return [el('h3', { className: 'group' }, branch, el('span', { textContent: `${here.length} ${here.length === 1 ? 'room' : 'rooms'}` })),
-      el('div', { className: 'grid' }, ...here)];
+    return [el('div', { className: 'branch' }, el('h3', { className: 'group' }, branch, el('span', { textContent: `${here.length} ${here.length === 1 ? 'room' : 'rooms'}` })),
+      el('div', { className: 'grid' }, ...here))];
   }));
   function roomCard(l) {
     const count = l.seats.filter(s => s && !s.bot).length;
@@ -7799,6 +7872,8 @@ function open() {
   clearInterval(poll);
   $('home').classList.add('hidden');
   $('game').classList.remove('hidden');
+  document.body.classList.add('playing');
+  scrollTo(0, 0);
   stream = new EventSource('/api/events?' + new URLSearchParams(session));
   // Who is sitting here can change at any moment, so the friends list is checked when it does.
   let seated = '';
@@ -7837,7 +7912,7 @@ function shareLook() {
 }
 
 function home(message = '') {
-  framed = '';
+  document.body.classList.remove('playing');
   voice.reset();
   sound.hear(null);
   if (world) world.lookAhead();
@@ -7858,6 +7933,12 @@ function home(message = '') {
   poll = setInterval(loadLobbies, 3000);
 }
 
+// Whose card wins a full trick: the highest spade, or else the highest card of the suit led.
+function taker(trick) {
+  const worth = c => (c[0] === 'S' ? 200 : c[0] === trick[0].card[0] ? 100 : 0) + +c.slice(1);
+  return trick.reduce((a, b) => (worth(b.card) > worth(a.card) ? b : a)).seat;
+}
+
 function render(v) {
   const me = v.you, name = i => v.seats[i] ? v.seats[i].name : 'Open seat';
   const mine = v.turn === me;
@@ -7866,11 +7947,15 @@ function render(v) {
   $('title').textContent = v.lobby;
 
   const teams = [me % 2, 1 - me % 2];
-  $('score').replaceChildren(
-    el('tr', {}, ...['Team', 'Score', 'Bags'].map(t => el('th', { textContent: t }))),
-    ...teams.map((t, i) => el('tr', {},
-      el('td', { textContent: `${i ? 'Them' : 'Us'}: ${name(t)} & ${name(t + 2)}` }),
-      el('td', { textContent: v.scores[t] }), el('td', { textContent: v.bags[t] }))));
+  // Each team's score, and the tricks it has taken so far out of the ones it bid.
+  const sum = (list, t) => (list[t] || 0) + (list[t + 2] || 0);
+  $('score').replaceChildren(...teams.map((t, i) => {
+    const took = sum(v.tricks, t), bid = sum(v.bids, t), figure = (n, label) => el('span', {}, el('b', { textContent: n }), label);
+    const tricks = figure(v.phase === 'waiting' ? '–' : v.bids[t] === null || v.bids[t + 2] === null ? took : `${took} of ${bid}`, 'Tricks');
+    if (v.phase === 'playing' && bid && took >= bid) tricks.className = 'made';
+    return el('div', { className: 'team' + (i ? '' : ' us'), title: `${name(t)} & ${name(t + 2)}` },
+      el('b', { textContent: i ? 'Them' : 'Us' }), tricks, figure(v.scores[t], 'Score'), figure(v.bags[t], 'Bags'));
+  }));
 
   const spots = [0, 1, 2, 3].map(p => {
     const i = (me + p) % 4, s = v.seats[i];
@@ -7905,19 +7990,22 @@ function render(v) {
     status = mine ? 'Your bid: how many tricks will you take?' : `${name(v.turn)} is bidding…`;
     if (mine) for (let n = 0; n <= 13; n++) actions.push(el('button', { textContent: n || 'Nil', onclick: () => act('bid', n) }));
   } else if (v.phase === 'playing') {
-    status = v.turn === null ? 'Trick complete' : mine ? 'Your turn. Pick a card.' : `${name(v.turn)} is playing…`;
+    status = v.turn === null ? (v.trick.length === 4 ? `${taker(v.trick) === me ? 'You take' : `${name(taker(v.trick)).replace(/ \(computer\)$/, '')} takes`} the trick` : 'Trick complete') : mine ? 'Your turn. Pick a card.' : `${name(v.turn)} is playing…`;
     if (mine && !v.trick.length && !v.spadesBroken) status += ' Spades are not broken yet.';
   } else {
-    const [us, them] = teams.map(t => `${v.summary[t].notes.join(', ')}`);
     status = v.phase === 'handover' ? 'Hand over. Next deal coming up.' : v.winner === me % 2 ? 'Your team wins!' : 'The other team wins.';
-    actions.push(el('div', { className: 'box' }, el('div', { textContent: 'Us: ' + us }), el('div', { textContent: 'Them: ' + them })));
+    actions.push(el('div', { className: 'results' }, ...teams.map((t, i) => el('div', { className: 'result' + (i ? '' : ' us') },
+      el('h3', { textContent: i ? 'Them' : 'Us' }),
+      el('div', { className: 'took', textContent: `Took ${sum(v.tricks, t)} of ${sum(v.bids, t)}` }),
+      ...v.summary[t].notes.map(n => el('div', { className: 'dim', textContent: n })),
+      el('div', { className: 'total', textContent: `Score ${v.scores[t]}` })))));
     if (v.phase === 'gameover') actions.push(el('button', { className: 'primary', textContent: 'Play again', onclick: () => act('again') }));
   }
   $('status').textContent = status;
   $('actions').replaceChildren(...actions);
+  $('dock').className = v.phase === 'bidding' && mine ? 'bid' : v.phase === 'handover' || v.phase === 'gameover' ? 'over' : '';
 
   fan(v);
-  frame(v);
 
   showChat(v);
 }
