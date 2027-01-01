@@ -164,7 +164,7 @@ const world = (() => {
     const pts = [[-R - edge, .9, 0], [R + edge, .9, 0], [0, 1.45, -R], [-1.15, TOP, 1.95], [1.15, TOP, 1.95]].map(view);
     const us = pts.map(p => p[0] / -p[2]), vs = pts.map(p => p[1] / -p[2]);
     const [u0, u1, v0, v1] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
-    const side = narrow ? 0 : 10, top = 62, bottom = Math.max(48, +canvas.parentElement.parentElement.dataset.hand - 10 || 0); // room for your hand
+    const side = narrow ? 0 : 10, top = H < 400 ? 40 : 62, bottom = Math.max(48, +canvas.parentElement.parentElement.dataset.hand - 10 || 0); // room for your hand
     const f = Math.min((W - side * 2) / (u1 - u0), (H - top - bottom) / (v1 - v0));
     const sx = f / (W / 2), sv = f / (H / 2);
     const ox = -(u0 + u1) / 2 * sx, oy = (bottom - top) / H - (v0 + v1) / 2 * sv;
@@ -386,18 +386,21 @@ const world = (() => {
     place();
   }
 
-  // Name tags follow their chairs: above each head, and yours in the top corner.
+  // Name tags follow their chairs: above each head, and yours beside your cards.
   function place() {
     if (!lastCam) return;
     const { W, H, project } = lastCam;
+    const cards = +canvas.parentElement.parentElement.dataset.hand || 0;
     labels.forEach((label, p) => {
       const [pos] = SEATS[p];
       label.style.whiteSpace = p ? '' : 'nowrap'; // your own tag stays two short lines
       const w = label.offsetWidth, h = label.offsetHeight;
+      // Yours is just left of your fan where there is room, and otherwise in the corner.
+      const mine = W >= 900 && cards ? [W / 2 - .56 * cards - w / 2, H - .6 * cards] : [w / 2 + 8, H - 8 - h];
       // On a phone the tag across the table sits closer to its head, clear of the banner.
-      const [x, y] = p ? project([pos[0], p === 2 && W < 600 ? 1.02 : 1.45, pos[2]]) : [w / 2 + 8, 8];
+      const [x, y] = p ? project([pos[0], p === 2 && W < 600 ? 1.02 : 1.45, pos[2]]) : mine;
       label.style.left = `${Math.max(2, Math.min(W - w - 2, x - w / 2))}px`;
-      const min = p ? (W < 600 ? 72 : 58) : 2; // below your own tag
+      const min = !p ? 2 : W < 600 || x + w / 2 > W - 200 ? 48 : 8; // clear of the buttons in the corner
       label.style.top = `${Math.max(min, Math.min(H - h - 2, p ? y - h : y))}px`;
     });
   }
@@ -420,7 +423,7 @@ const world = (() => {
   const beyondRest = v => Math.sign(v) * within((Math.abs(v) - .12) / .88, 0, 1); // the middle holds still
   function follow(e) {
     if (!state || !canvas.offsetParent) return;
-    if (e.target.closest?.('#chatbox, #camera, dialog')) return; // reading, typing or choosing: hold still
+    if (e.target.closest?.('#chatbox, #camera, #actions, dialog')) return; // reading, typing or choosing: hold still
     const r = canvas.getBoundingClientRect(), cards = +canvas.parentElement.parentElement.dataset.hand || 0;
     const floor = r.bottom - cards;
     if (e.clientY > floor) return look(0, 0, false);
