@@ -195,7 +195,12 @@ const world = (() => {
     if (dressed && dressed.id === id) return dressed.tex;
     if (dressed) Object.values(dressed.tex).forEach(r.drop);
     const sheets = briefing.paint(id);
-    dressed = { id, tex: Object.fromEntries(Object.entries(sheets).map(([k, c]) => [k, r.texture(c, c.width, c.height)])) };
+    const now = dressed = { id, tex: Object.fromEntries(Object.entries(sheets).map(([k, c]) => [k, r.texture(c, c.width, c.height)])) };
+    briefing.finer(id, better => { // the sharp view out of the door and windows, when it is ready
+      if (dressed !== now) return;
+      for (const [k, c] of Object.entries(better)) { r.drop(now.tex[k]); now.tex[k] = r.texture(c, c.width, c.height); }
+      redraw();
+    });
     return dressed.tex;
   }
 

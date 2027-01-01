@@ -1,11 +1,22 @@
 'use strict';
-// What is outside each room's windows and door, rendered in the browser to look like a view rather than a
-// drawing: a sky with lit clouds, ground with height, sunlight and shadow on it, haze with distance, water
-// that mirrors what is over it, and leaves, walls and roofs with their own texture. Nothing is downloaded.
-const scenery = (() => {
-  const W = 1024, H = 1024, HOR = 460, F = 900, TAU = Math.PI * 2;
-  const X0 = 128, X1 = 896, Y0 = 130; // no door or window ever shows anything outside this part
-  const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+// What is outside each room, rendered in the browser to look like a view rather than a drawing. Each room
+// stands in one stretch of country that goes round it, and the door and both windows look out on their own
+// parts of it: one skyline, one sun, one scale. Every view is built in depth: things close to the door, a middle distance with roads, water and
+// buildings, and country going off into the haze, with the sun throwing shadows across all of it.
+// Nothing is downloaded. A small picture is made at once, and a sharp one follows from a background thread.
+
+// Everything that renders is inside this one function, because its source is also what the thread runs.
+// Q is the number of picture dots for each unit of a view. The door looks at the units round 512 across, and the
+// windows at what lies further round: to the left of that where the door is on the right, and the other way about.
+function sceneryKit(Q) {
+  const MID = 512, HOR = 460, F = 900, TAU = Math.PI * 2;
+  // What each opening shows: from and to, across and down. HOR is the skyline in all of them.
+  const OPENINGS = {
+    1: { door: [304, 721, 318, 1136], back: [6, 264, 100, 548], window: [-452, -34, 274, 688] },
+    '-1': { door: [304, 721, 318, 1136], back: [760, 1018, 100, 548], window: [1060, 1478, 274, 688] },
+  };
+  let spans = OPENINGS[1]; // those of the room being drawn
+  const canvas = (w, h) => (typeof document === 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h }));
   const seeded = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
   const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
   const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -27,36 +38,59 @@ const scenery = (() => {
     for (let i = 0; i < n; i++) { sum += amp * noise(x, y); x = x * 2.03 + 17.3; y = y * 2.03 + 9.1; amp *= .5; }
     return sum + amp;
   }
+  // The same, folded so that it swells into round heads with creases between them, as a tall cloud does.
+  function billow(x, y, n = 5) {
+    let sum = 0, amp = .5;
+    for (let i = 0; i < n; i++) { sum += amp * Math.abs(2 * noise(x, y) - 1); const t = x * 1.66 - y * 1.24 + 11.7; y = x * 1.24 + y * 1.66 + 5.3; x = t; amp *= .52; } // turned each time, so no grid shows
+    return sum;
+  }
+  // Sharp crests and round hollows, for mountains.
+  const crest = (x, y) => { const a = 1 - Math.abs(2 * noise(x, y) - 1); return a * a; };
 
   // ---------- the sky ----------
   function sky(v, x, y) {
-    const up = (HOR - y) / F, t = Math.pow(clamp(up / .5), .65);
+    const up = (HOR - y) / F, t = Math.pow(clamp(up / .5), .6);
     let c = t < .35 ? mix(v.sky[2], v.sky[1], t / .35) : mix(v.sky[1], v.sky[0], (t - .35) / .65);
     if (v.night) {
-      const star = lattice[((y & 255) << 8 | (x & 255)) ^ ((x >> 8) * 7919 + (y >> 8) * 3571) & 65535];
-      if (star > .996 && up > .02) c = mix(c, [255, 255, 255], (star - .996) * 230);
-      // the northern lights: two curtains, bright along the lower hem and streaked upward
-      for (const [base, ripple, color, much] of [[.14, 3.1, [70, 255, 160], .85], [.24, 8.7, [80, 200, 255], .55]]) {
-        const hem = base + (fbm(x / 330 + ripple, ripple, 2) - .5) * .2, above = up - hem;
-        if (above > -.12) {
-          const streak = .35 + .65 * noise(x / 9 + noise(x / 60, up * 4) * 3, ripple) * noise(x / 37, ripple + 4);
-          c = mix(c, color, clamp(smooth(-.12, .05, above) * Math.exp(-Math.max(0, above) * 9) * streak * 1.5 * much));
+      const sx = Math.floor(x * .8), sy = Math.floor(y * .8), star = lattice[((sy & 255) << 8 | (sx & 255)) ^ ((sx >> 8) * 7919 + (sy >> 8) * 3571) & 65535];
+      if (star > .9955 && up > .01) c = mix(c, [255, 255, 255], (star - .9955) * 210 * Math.max(0, 1 - Math.hypot(x * .8 - sx - .5, y * .8 - sy - .5) * 1.6));
+      // the northern lights: curtains, bright along the lower hem and streaked upward
+      for (const [base, ripple, color, much] of v.aurora) {
+        const hem = base + (fbm(x / 260 + ripple, ripple, 3) - .5) * .2, above = up - hem;
+        if (above > -.05) {
+          const fold = noise(x / 46 + noise(x / 90, ripple) * 3, ripple + 4), ray = .45 + .55 * noise(x / 7 + fold * 2, ripple);
+          const k = smooth(-.035, .02, above) * Math.exp(-Math.max(0, above) * 8) * (.35 + .9 * fold) * ray * much;
+          c = mix(c, mix(color, [150, 90, 220], smooth(.08, .26, above) * .7), clamp(k));
         }
       }
     }
     if (v.sun) {
-      const [sx, sy, color, glow, size] = v.sun, d = Math.hypot(x - sx, y - sy);
-      c = mix(c, color, clamp(Math.exp(-d / 150) * glow));
-      if (size) c = mix(c, v.disc || [255, 252, 230], smooth(size + 1.5, size - 1.5, d));
+      const [sx, sy, color, glow, size] = v.sun, d = Math.hypot(x - sx, (y - sy) * 1.15);
+      c = mix(c, color, clamp(Math.exp(-d / 210) * glow * .75 + Math.exp(-d / 60) * glow * .45));
+      if (size) c = mix(c, v.disc || [255, 252, 232], smooth(size + 1.5, size - 1.5, d));
     }
+    // thin high cloud, drawn out by the wind, or a whole lid of it on a dull day
     const cl = v.clouds;
     if (cl && up > -.004) {
-      const k = 1 / (Math.max(up, 0) + .11), u = ((x - W / 2) / F) * k * cl.scale + cl.seed, w = k * cl.scale * 1.7;
+      const k = 1 / (Math.max(up, 0) + .11), u = ((x - MID) / F) * k * cl.scale + cl.seed, w = k * cl.scale * 1.7;
       const thick = fbm(u, w, 5), cover = smooth(cl.from, cl.from + (cl.soft || .16), thick);
       if (cover > 0) {
-        const sunward = fbm(u + cl.toward * .12, w - .2, 5), light = clamp(.55 + (thick - sunward) * 3.4 - smooth(cl.from + .12, cl.from + .4, thick) * .35);
-        c = mix(c, mix(cl.dark, cl.lit, light), cover * smooth(-.004, .06, up) * (cl.much || .96));
+        const sunward = fbm(u + cl.toward * .12, w - .2, 4), light = clamp(.55 + (thick - sunward) * 3.4 - smooth(cl.from + .12, cl.from + .4, thick) * .35);
+        c = mix(c, mix(cl.dark, cl.lit, light), cover * smooth(-.004, .05, up) * (cl.much || .96));
       }
+    }
+    // heaped clouds with flat bases, bank behind bank down to the horizon: [base, height, width, how many, seed]
+    for (const [base, tall, size, many, seed] of v.heaps || []) {
+      if (up < base - .012 || up > base + tall * 1.15) continue;
+      const px = x / size + seed, mass = smooth(1 - many, 1.16 - many * .75, fbm(px * .55, seed * 1.7, 2));
+      if (mass < .03) continue;
+      const body = (q, e) => 1 - (e - base) / (tall * (.25 + .75 * mass)) + (billow(q * 2.1, (e * F / size) * 2.5 + seed, 5) - .42) * 1.5;
+      const thick = body(px, up), edge = smooth(.02, .2, thick) * smooth(-.008, .006, up - base + (noise(px * 5, seed) - .5) * .008) * smooth(.03, .2, mass);
+      if (edge <= 0) continue;
+      const side = v.light[0] < 0 ? -1 : 1, toward = body(px + side * .085, up + 13 * size / F / 190);
+      const light = clamp(.46 + (thick - toward) * 1.35 + .36 * clamp((up - base) / tall));
+      const k = v.cumulus || cl, far = clamp(1 - base / .09) * .45; // those near the horizon are far off, and hazy
+      c = mix(c, mix(mix(k.dark, k.lit, light), v.sky[2], far), edge * (v.heapy || .97));
     }
     return c;
   }
@@ -67,6 +101,7 @@ const scenery = (() => {
     under = null;
     let h = v.height(x, z);
     if (v.sea !== undefined && h < v.sea) h = v.sea;
+    if (z > v.built) return h;
     for (const s of v.builds) {
       const dx = x - s.x, dz = z - s.z;
       if (dz < 0 || dz > s.d || dx < -s.w / 2 || dx > s.w / 2) continue;
@@ -75,6 +110,7 @@ const scenery = (() => {
       else if (s.roof === 'ridge') top += s.rise * (1 - Math.abs(dz - s.d / 2) / (s.d / 2));
       else if (s.roof === 'arch') top = s.base + s.h * Math.sqrt(Math.max(0, 1 - (2 * dx / s.w) ** 2));
       else if (s.roof === 'spire') top += s.rise * Math.max(0, 1 - Math.max(Math.abs(dx) / (s.w / 2), Math.abs(dz - s.d / 2) / (s.d / 2)));
+      else if (s.rough) top += (noise(x * 2.3, z) - .5) * s.rough;
       if (top > h) { h = top; under = s; }
     }
     return h;
@@ -86,102 +122,207 @@ const scenery = (() => {
     let c;
     if (s.style === 'brick') {
       const row = Math.floor(up / .3), along = u / .62 + (row % 2) * .5;
-      c = times(s.color, .82 + .34 * noise(Math.floor(along) * 3.7, row * 5.1));
-      if (near > .2 && (up / .3 - row < .16 || along - Math.floor(along) < .08)) c = mix(c, [176, 164, 150], .55 * near);
+      c = times(s.color, .8 + .3 * noise(Math.floor(along) * 3.7, row * 5.1) + .18 * (fbm(u * .3, up * .4, 3) - .5));
+      if (near > .2 && (up / .3 - row < .16 || along - Math.floor(along) < .08)) c = mix(c, [176, 164, 150], .45 * near);
+      c = mix(c, [44, 42, 44], smooth(.45, .75, fbm(u * .9 + 3, up * .12, 3)) * .4); // soot, run down by the rain
     } else if (s.style === 'stone') {
       const row = Math.floor(up / .45 + noise(u * .8, 3) * .6), along = u / .9 + noise(row * 7.3, 1) * 3;
-      c = times(s.color, .9 + .17 * noise(Math.floor(along) * 5.3, row * 3.9) + .18 * (fbm(u * .7, up * .7, 3) - .5));
-      if (near > .2 && along - Math.floor(along) < .07) c = times(c, 1 - .2 * near);
+      c = times(s.color, .8 + .32 * noise(Math.floor(along) * 5.3, row * 3.9) + .22 * (fbm(u * .7, up * .7, 3) - .5));
+      const joint = up / .45 + noise(u * .8, 3) * .6 - row;
+      if (near > .2 && (along - Math.floor(along) < .08 || joint < .12)) c = times(c, 1 - .3 * near);
     } else if (s.style === 'metal') {
       c = times(s.color, .84 + .22 * Math.sin(u * 9) * near + .14 * noise(u * .7, up * .9));
-      if (noise(u * 1.4 + 40, up * .35) > .7) c = mix(c, [138, 92, 60], .45);
+      if (noise(u * 1.4 + 40, up * .35) > .66) c = mix(c, [138, 92, 60], .5);
+    } else if (s.style === 'planks') {
+      const row = Math.floor(up / .32);
+      c = times(s.color, .78 + .34 * noise(row * 5.7, Math.floor(u / 3.1 + row * .37) * 3.1) + .16 * (noise(u * 1.3, up * 22) - .5));
+      if (near > .2 && up / .32 - row < .14) c = times(c, 1 - .42 * near);
     } else if (s.style === 'canvas') {
-      c = times(s.color, .86 + .28 * fbm(u * 1.3, up * 1.3, 3));
+      c = times(s.color, .82 + .36 * fbm(u * 1.3, up * 1.3, 3) + .08 * Math.sin(u * 3.1 + up));
       const flap = Math.abs(u - wide / 2) < (1 - up / (s.h + s.rise)) * wide * .2;
-      if (!side && flap) c = s.lit ? mix([255, 178, 82], [120, 62, 26], clamp(up / s.h + noise(u * 4, up * 4) * .4)) : times(s.color, .3);
+      if (!side && flap) c = s.lit ? mix([520, 360, 180], [300, 150, 62], clamp(up / s.h * .5 + noise(u * 4, up * 4) * .4)) : times(s.color, .24);
+      else if (s.lit) c = mix(c, [400, 236, 120], .46 * clamp(1.15 - Math.abs(u - wide / 2) / (wide * .55)) * clamp(1.25 - up / (s.h + s.rise)));
+      if (near > .3 && Math.abs((u * .8) % 1 - .5) < .03) c = times(c, .8); // seams
       return c;
     } else {
       c = times(s.color, .86 + .22 * fbm(u * .55, up * .55, 4));
-      c = mix(c, [110, 92, 70], clamp((1.1 - up) * .5) * fbm(u * 2, up * 2, 3));
+      c = mix(c, [110, 92, 70], clamp((1.3 - up) * .5) * fbm(u * 2, up * 2, 3));
+      c = mix(c, times(s.color, .72), smooth(.56, .72, fbm(u * .8 + 7, up * .25, 3)) * .5);
+    }
+    if (s.ivy) { // creeper from the ground up one corner
+      const climb = fbm(u * .9 + s.x, up * .9, 4) - up / (s.h * 1.5) - u / wide * .45;
+      if (climb > .1) return times(mix([34, 60, 24], [96, 126, 48], noise(u * 7, up * 7)), .75 + .4 * noise(u * 3, up * 3 + 5));
     }
     // windows and a door
     if (s.glass !== false && s.style !== 'metal' && up > .2 && up < s.h - .35) {
       const cols = Math.max(1, Math.round(wide / 2.6)), cw = wide / cols, col = Math.floor(u / cw), row = Math.floor(up / 2.9);
-      const fx = u / cw - col, fy = up / 2.9 - row;
-      if (!side && s.door && row === 0 && col === Math.floor(cols / 2) && Math.abs(fx - .5) < .2 && fy < .8) return times([92, 62, 40], .7 + .4 * noise(u * 14, up));
-      if (Math.abs(fx - .5) < .23 && fy > .3 && fy < .82) {
-        const chance = noise(col * 7.7 + s.x, row * 3.3 + s.z);
-        let pane = mix([28, 36, 46], v.sky[1], clamp((fy - .45) * .9 + noise(u * 2.3, up * 2.3) * .3));
-        if (chance < (s.lit || 0)) pane = mix([255, 196, 104], [190, 120, 50], noise(u * 5, up * 5));
-        if (near > .15 && (Math.abs(fx - .5) < .022 || Math.abs(fy - .56) < .025 || Math.abs(fx - .5) > .19 || fy < .345 || fy > .775)) pane = [206, 198, 178];
+      const fx = u / cw - col, fy = up / 2.9 - row, across = Math.abs(fx - .5);
+      if (!side && s.door && row === 0 && col === Math.floor(cols / 2) && across < .23 && fy < .84) {
+        if (across > .18 || fy > .78) return times([214, 204, 182], .8);
+        return times(s.doorway || [92, 62, 40], .62 + .4 * noise(u * 14, up) - (fy > .7 ? .2 : 0));
+      }
+      if (across < .23 && fy > .3 && fy < .82) {
+        const chance = noise(col * 7.7 + s.x, row * 3.3 + s.z), lamp = chance < (s.lit || 0);
+        let pane = mix([24, 30, 40], v.sky[1], clamp((fy - .5) * 1.3 + noise(u * 1.3 + up, up * .8) * .35) * .8);
+        if (lamp) pane = mix([255, 214, 130], [206, 126, 50], clamp(noise(u * 4, up * 4) * .8 + (fy - .5)));
+        if (near > .15 && (across < .02 || Math.abs(fy - .56) < .022 || across > .195 || fy < .34 || fy > .782)) pane = times([214, 206, 186], lamp ? .7 : .86);
+        else if (fy > .74 || fx < .32) pane = times(pane, .7); // the glass lies back in the wall
         return pane;
       }
-      if (Math.abs(fx - .5) < .28 && fy > .24 && fy <= .3) c = times([205, 195, 172], .9); // sill
-      if (s.shutters && Math.abs(fx - .5) >= .23 && Math.abs(fx - .5) < .35 && fy > .3 && fy < .82) c = times(s.shutters, (up * 11) % 1 < .3 ? .68 : 1);
+      if (s.boxes && across < .29 && fy > .22 && fy < .34) { const n = noise(u * 11, up * 11); return n > .62 ? [212, 56, 60] : n > .52 ? [236, 168, 176] : times([62, 96, 40], .6 + n); }
+      if (across < .28 && fy > .24 && fy <= .3) c = times([205, 195, 172], .9); // sill
+      if (across < .27 && fy >= .82 && fy < .87) c = times(c, .78);
+      if (s.shutters && across >= .23 && across < .35 && fy > .3 && fy < .82) c = times(s.shutters, (up * 11) % 1 < .3 ? .66 : 1);
     }
     return c;
   }
   function roofing(s, u, up, near) {
-    const c = times(s.roofColor, .76 + .4 * noise(Math.floor(u / .34) * 3.1, Math.floor(up / .28) * 5.7) * near + .2 * (1 - near) + .14 * fbm(u * .4, up * .4, 3));
-    return near > .2 && (up / .28) % 1 < .22 ? times(c, .72) : c;
+    const c = times(s.roofColor, .72 + .44 * noise(Math.floor(u / .34) * 3.1, Math.floor(up / .28) * 5.7) * near + .2 * (1 - near) + .26 * (fbm(u * .4, up * .4, 3) - .3));
+    if (s.snowy) return times(s.roofColor, .94 + .08 * fbm(u, up, 2));
+    const old = mix(c, [112, 112, 74], smooth(.55, .72, fbm(u * .6 + 9, up * .7, 3)) * .4); // lichen
+    return near > .2 && (up / .28) % 1 < .22 ? times(old, .7) : old;
   }
 
-  function render(kind) {
-    const v = VIEWS[kind](), pic = canvas(W, H), g = pic.getContext('2d'), image = g.createImageData(W, H), px = image.data;
-    const far = new Float32Array(W * H).fill(Infinity), wet = new Uint8Array(W * H);
-    v.builds = v.builds || [];
+  // ---------- the picture ----------
+  // How wide a shadow each kind of thing throws, and how high up it is carried, as parts of its height.
+  const THROWS = { tree: [.33, .6], olive: [.42, .55], pine: [.15, .45], snowpine: [.15, .45], cypress: [.08, .5], palm: [.3, .8], trunk: [.05, .5], bush: [.7, .4], rock: [.7, .3], haystack: [.5, .4], cow: [.6, .5], grass: [0], flowers: [0], fern: [0], smoke: [0], chute: [0], gull: [0] };
+
+  // side: which wall has the door, 1 the right and -1 the left. Gives the pictures for the door, the back window and the side window.
+  function render(kind, side) {
+    spans = OPENINGS[side];
+    const v = VIEWS[kind](), f = F * Q, all = v.builds = v.builds || [];
     for (const s of v.builds) s.base = s.base ?? v.height(s.x, s.z + s.d / 2);
-    const [lx, ly, lz] = v.light, len = Math.hypot(lx, ly, lz), L = [lx / len, ly / len, lz / len];
+    const len = Math.hypot(...v.light), L = v.light.map(a => a / len), sunny = v.sunlight[0] > .4 && !v.flat;
+    const lit = (c, sun, open = 1) => [c[0] * (v.ambient[0] * open + v.sunlight[0] * sun), c[1] * (v.ambient[1] * open + v.sunlight[1] * sun), c[2] * (v.ambient[2] * open + v.sunlight[2] * sun)];
+    // Distance: everything fades into the colour of the air, sooner where mist lies low, and warmer toward the sun.
+    let left_ = 0, walls = []; // where the picture in hand begins, and the walls that may shade it
+    const airColor = x => (v.sun && v.sunhaze ? mix(v.haze, v.sunhaze, Math.exp(-Math.abs(x / Q + left_ - v.sun[0]) / 230)) : v.haze);
+    const thickness = (z, up) => {
+      let a = 1 - Math.exp(-Math.max(0, z - 30) / v.fog);
+      if (v.mist) a += (1 - a) * v.mist.much * smooth(v.mist.top, v.mist.low, up) * (1 - Math.exp(-Math.max(0, z - 40) / v.mist.depth));
+      return a;
+    };
+    const hazy = (c, z, up, x) => mix(c, airColor(x), thickness(z, up));
+
+    // everything standing in the view
+    const things = (v.things ? v.things() : []).flat(3);
+    for (const t of things) {
+      if (t.a) { // a beam or a wire, from a to b
+        if (!t.fixed) for (const p of [t.a, t.b]) p[1] += Math.max(v.height(p[0], p[2]), v.sea ?? -Infinity);
+        t.x = (t.a[0] + t.b[0]) / 2; t.z = (t.a[2] + t.b[2]) / 2; continue;
+      }
+      t.z = Math.max(t.z, 6);
+      const level = Math.max(v.height(t.x, t.z), v.sea ?? -Infinity);
+      t.base = t.kind === 'light' ? level + t.y : t.y ?? level;
+    }
+    things.sort((a, b) => b.z - a.z);
+
+    // where their shadows fall, kept by squares of ground so that few need looking at for any one spot
+    const CELL = 12, squares = new Map(), leanX = -L[0] / Math.max(L[1], .16), leanZ = -L[2] / Math.max(L[1], .16), lean = Math.hypot(leanX, leanZ) || 1e-6;
+    if (sunny) for (const t of things) {
+      if (t.a || t.y !== undefined || t.z > 1100 || t.glow || t.kind === 'light') continue;
+      const [broad, carried] = THROWS[t.kind] || [DRAW[t.kind][0] / DRAW[t.kind][1] * .4, .35];
+      if (!broad) continue;
+      const r = t.h * broad, high = t.h * carried, q = { t, x: t.x, z: t.z, cx: t.x + leanX * high, cz: t.z + leanZ * high, b: r, a: r * (1 + lean * .55), long: lean * high, stem: Math.max(.12, t.h * .022), low: !!THROWS[t.kind] && t.kind !== 'bush' && t.kind !== 'rock' };
+      const reach = q.a * 1.25;
+      for (let i = Math.floor((Math.min(t.x, q.cx - reach)) / CELL); i <= Math.floor(Math.max(t.x, q.cx + reach) / CELL); i++)
+        for (let j = Math.floor((Math.min(t.z, q.cz - reach)) / CELL); j <= Math.floor(Math.max(t.z, q.cz + reach) / CELL); j++) {
+          const key = (i + 4096) * 8192 + j + 1024;
+          if (squares.has(key)) squares.get(key).push(q); else squares.set(key, [q]);
+        }
+    }
+    // How much of the sun reaches a spot on the ground: 0 to 1.
+    const sunAt = (x, z, up, self) => {
+      if (!sunny) return 1;
+      let s = 1;
+      const near = z < 1100 && squares.get((Math.floor(x / CELL) + 4096) * 8192 + Math.floor(z / CELL) + 1024);
+      if (near) for (const q of near) {
+        if (q.t === self) continue;
+        const ex = x - q.cx, ez = z - q.cz, along = (ex * leanX + ez * leanZ) / lean, across = (ez * leanX - ex * leanZ) / lean, d = (along / q.a) ** 2 + (across / q.b) ** 2;
+        if (d < 1.7) s = Math.min(s, smooth(.6, 1.15, d + (noise(x * 1.6 + q.x, z * 1.6) - .5) * 1.1));
+        if (q.low) { const run = along + q.long; if (run > 0 && run < q.long && Math.abs(across) < q.stem) s = 0; }
+      }
+      if (z < 620) for (const b of walls) { // is a wall or a roof in the way?
+        if (x < b.reach[0] || x > b.reach[1] || z < b.reach[2] || z > b.reach[3]) continue;
+        let t0 = 0, t1 = 400;
+        const top = b.roof === 'arch' ? b.h * .8 : b.h + (b.rise || 0) * .5;
+        const slab = (p, d, lo, hi) => { if (Math.abs(d) < 1e-5) { if (p < lo || p > hi) t1 = -1; return; } const a = (lo - p) / d, c = (hi - p) / d; t0 = Math.max(t0, Math.min(a, c)); t1 = Math.min(t1, Math.max(a, c)); };
+        slab(x, L[0], b.x - b.w / 2, b.x + b.w / 2); slab(z, L[2], b.z, b.z + b.d); slab(up, L[1], b.base - 1, b.base + top);
+        if (t1 > t0) return .04;
+      }
+      if (v.drift) s *= 1 - v.drift * smooth(.49, .6, fbm(x * .0026 + 3.1, z * .0019 + (v.clouds ? v.clouds.seed : 0), 3)) * smooth(60, 220, z); // the shade of clouds going over
+      return s;
+    };
+
+    return ['door', 'back', 'window'].map(name => {
+    const [X0, X1, Y0, Y1] = spans[name], w = Math.round((X1 - X0) * Q), h = Math.round((Y1 - Y0) * Q), pic = canvas(w, h), g = pic.getContext('2d', { willReadFrequently: true });
+    const image = g.createImageData(w, h), px = image.data, far = new Float32Array(w * h).fill(Infinity), wet = new Uint8Array(w * h);
+    const x0 = 0, x1 = w, y0 = 0, y1 = h, hor = (HOR - Y0) * Q, mid = (MID - X0) * Q;
     const put = (i, c) => { px[i * 4] = c[0]; px[i * 4 + 1] = c[1]; px[i * 4 + 2] = c[2]; px[i * 4 + 3] = 255; };
-    const lit = (c, diffuse) => [c[0] * (v.ambient[0] + v.sunlight[0] * diffuse), c[1] * (v.ambient[1] + v.sunlight[1] * diffuse), c[2] * (v.ambient[2] + v.sunlight[2] * diffuse)];
-    const hazy = (c, z) => mix(c, v.haze, clamp(1 - Math.exp(-Math.max(0, z - 30) / v.fog)));
+    const reaches = (s, pad) => { const ps = [[s.x - s.w / 2, s.z], [s.x + s.w / 2, s.z], [s.x - s.w / 2, s.z + s.d], [s.x + s.w / 2, s.z + s.d]].map(([x, z]) => MID + x / z * F); return Math.max(...ps) > X0 - pad && Math.min(...ps) < X1 + pad; };
+    left_ = X0;
+    v.builds = all.filter(s => reaches(s, 4));
+    v.built = Math.max(0, ...v.builds.map(s => s.z + s.d));
+    walls = sunny ? all.filter(s => s.z < 500 && !s.thin && reaches(s, 260)) : [];
+    for (const b of walls) { // as far as its shade can fall, with something over for sloping ground
+      const long = Math.min(400, (b.h + (b.rise || 0) + 14) / Math.max(.05, L[1])), dx = L[0] * long, dz = L[2] * long;
+      b.reach = [b.x - b.w / 2 - Math.max(0, dx), b.x + b.w / 2 - Math.min(0, dx), b.z - Math.max(0, dz), b.z + b.d - Math.min(0, dz)];
+    }
 
     // the land, a column at a time from the near ground out to the horizon
-    for (let x = X0; x < X1; x++) {
-      const kx = (x - W / 2) / F;
-      let low = H, z = v.near || 12, before = z, inside = null, face = false, last = null;
+    const fineness = Q >= 1.5 ? .0062 : Q >= 1 ? .0075 : .011;
+    for (let x = x0; x < x1; x++) {
+      const kx = (x + .5 - mid) / f;
+      let low = y1, z = 5, before = z, inside = null, face = false, last = null;
       while (z < (v.far || 5000) && low > 0) {
-        const step = Math.max(.22, z * .0065), wx = kx * z, h = surface(v, wx, z), s = under;
+        const step = Math.max(Q >= 1.5 ? .12 : .2, z * fineness), wx = kx * z, up = surface(v, wx, z), s = under;
         if (s !== inside) { inside = s; if (s) face = z - s.z <= step * 1.7; }
-        const top = Math.max(0, Math.ceil(HOR + ((v.eye - h) * F) / z));
+        const top = Math.max(0, Math.ceil(hor + ((v.eye - up) * f) / z));
         if (top < low) {
           if (s) {
             const near = clamp(1.6 - z / 110), side = !face, dx = wx - s.x;
             last = null;
             for (let y = top; y < low; y++) {
-              const up = v.eye - ((y + .5 - HOR) * z) / F - s.base;
-              const roof = s.roof !== 'arch' && up > s.h + .03 && !(s.roof === 'gable' && face) && s.roofColor;
+              const rise = v.eye - ((y + .5 - hor) * z) / f - s.base;
+              const roof = s.roof !== 'arch' && rise > s.h + .03 && !(s.roof === 'gable' && face) && s.roofColor;
               let c, n;
-              if (s.roof === 'arch' && !face) { const a = clamp(dx / (s.w / 2), -1, 1); n = [a, Math.sqrt(1 - a * a), -.15]; c = facing(v, s, z - s.z, up, true, near); }
-              else if (roof) { c = roofing(s, s.roof === 'ridge' ? wx : z, up, near); n = s.roof === 'gable' ? [Math.sign(dx) * .6, .8, 0] : [0, .72, -.7]; }
-              else { c = facing(v, s, side ? z - s.z : dx + s.w / 2, up, side, near); n = side ? [kx > 0 ? -1 : 1, 0, 0] : [0, 0, -1]; }
+              if (!s.roof && rise > s.h - .05 && !face) { c = times(s.color, (s.style === 'planks' ? (z / .34) % 1 < .12 && near > .2 ? .5 : .84 + .36 * noise(Math.floor(z / .34) * 3.7, 2) : .9 + .3 * noise(wx * 3, z * 3))); n = [0, 1, 0]; put(y * w + x, hazy(lit(c, L[1] * sunAt(wx, z, s.base + s.h + .1)), z, s.base + rise, x)); far[y * w + x] = z; continue; }
+              if (s.roof === 'arch' && !face) { const a = clamp(dx / (s.w / 2), -1, 1); n = [a, Math.sqrt(1 - a * a), -.15]; c = facing(v, s, z - s.z, rise, true, near); }
+              else if (roof) { c = roofing(s, s.roof === 'ridge' ? wx : z, rise, near); n = s.roof === 'gable' ? [Math.sign(dx) * .6, .8, 0] : [0, .72, -.7]; }
+              else { c = facing(v, s, side ? z - s.z : dx + s.w / 2, rise, side, near); n = side ? [kx > 0 ? -1 : 1, 0, 0] : [0, 0, -1]; }
               c = lit(c, Math.max(0, n[0] * L[0] + n[1] * L[1] + n[2] * L[2]));
-              if (!roof && s.roofColor && up > s.h - .45 && up <= s.h + .03) c = times(c, .6); // under the eaves
-              if (up < .5) c = times(c, .62 + up * .76); // shade where it meets the ground
-              put(y * W + x, hazy(c, z)); far[y * W + x] = z;
+              if (!roof && s.roofColor && rise > s.h - .55 && rise <= s.h + .03) c = times(c, .55 + .3 * (s.h - rise)); // under the eaves
+              if (rise < .7) c = times(c, .6 + rise * .57); // shade where it meets the ground
+              put(y * w + x, hazy(c, z, s.base + rise, x)); far[y * w + x] = z;
             }
-          } else if (v.sea !== undefined && h <= v.sea + 1e-4) {
+          } else if (v.sea !== undefined && up <= v.sea + 1e-4) {
             last = null;
-            for (let y = top; y < low; y++) { wet[y * W + x] = 1; far[y * W + x] = z; }
+            for (let y = top; y < low; y++) { wet[y * w + x] = 1; far[y * w + x] = z; }
           } else {
+            let sun, steep;
+            const same = last && low - top < 3 && last.n < 3; // a sliver lies as the one before it did
+            if (same) ({ sun, steep } = last); else {
             const e = Math.max(.4, z * .004), hx = v.height(wx + e, z), hz = v.height(wx, z + e);
-            const nx = -(hx - h) / e, nz = -(hz - h) / e, nl = Math.hypot(nx, 1, nz);
-            let diffuse = Math.max(0, (nx * L[0] + L[1] + nz * L[2]) / nl);
-            if (v.shadows) for (let i = 1; i < 9; i++) { // is the sun hidden behind higher ground?
+            const nx = -(hx - up) / e, nz = -(hz - up) / e, nl = Math.hypot(nx, 1, nz);
+            sun = Math.max(0, (nx * L[0] + L[1] + nz * L[2]) / nl);
+            if (v.shadows && sunny) for (let i = 1; i < 9; i++) { // is the sun hidden behind higher ground?
               const d = i * i * v.shadows;
-              if (v.height(wx + L[0] * d, z + L[2] * d) > h + L[1] * d + .6) { diffuse *= .2; break; }
+              if (v.height(wx + L[0] * d, z + L[2] * d) > up + L[1] * d + .6) { sun *= .15; break; }
             }
-            const steep = 1 - 1 / nl;
-            const from = last || { diffuse, steep, h };
+            steep = 1 - 1 / nl;
+            }
+            const from = last || { sun, steep, up };
             for (let y = top; y < low; y++) {
-              const t = (low - y) / (low - top), zp = before + (z - before) * t, xp = kx * zp;
-              let c = v.ground(xp, zp, from.h + (h - from.h) * t, from.steep + (steep - from.steep) * t);
-              const fine = clamp(45 / zp);
-              c = times(c, 1 + (noise(xp * 7, zp * 7) - .5) * .5 * fine + (noise(xp * 1.7, zp * 1.7) - .5) * .25 * clamp(140 / zp));
-              put(y * W + x, hazy(lit(c, from.diffuse + (diffuse - from.diffuse) * t), zp)); far[y * W + x] = zp;
-              if (v.shine && v.shine(xp, zp) > 0) wet[y * W + x] = 2;
+              const t = (low - y) / (low - top), zp = before + (z - before) * t, xp = kx * zp, rise = from.up + (up - from.up) * t;
+              let c = v.ground(xp, zp, rise, from.steep + (steep - from.steep) * t);
+              const close = clamp(46 / zp);
+              // blades, clumps and hollows, each seen only as far off as they would be
+              c = times(c, 1 + (noise(xp * 9, zp * (v.blades ? 2.4 : 8)) - .5) * .5 * close * (v.grain ?? 1) + (noise(xp * 2.1, zp * 1.3) - .5) * .3 * clamp(150 / zp) * (v.grain ?? 1) + (fbm(xp * .21, zp * .15, 2) - .5) * .3 * clamp(900 / zp));
+              if (zp < 26) { const by = clamp(1.5 - zp / 17) * (v.grain ?? 1); c = times(c, 1 + ((noise(xp * 23, zp * (v.blades ? 7 : 21)) - .5) * .34 + (noise(xp * 52, zp * (v.blades ? 15 : 47)) - .5) * .26) * by); } // at the doorstep
+              put(y * w + x, hazy(lit(c, (from.sun + (sun - from.sun) * t) * sunAt(xp, zp, rise)), zp, rise, x)); far[y * w + x] = zp;
+              if (v.shine && v.shine(xp, zp) > 0) wet[y * w + x] = 2;
             }
-            last = { diffuse, steep, h };
+            last = { sun, steep, up, n: same ? last.n + 1 : 0 };
           }
           low = top;
         } else last = null;
@@ -190,85 +331,164 @@ const scenery = (() => {
     }
 
     // the sky wherever nothing stands
-    for (let y = Y0; y < H; y++) for (let x = X0; x < X1; x++) if (far[y * W + x] === Infinity) put(y * W + x, sky(v, x, y));
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (far[y * w + x] === Infinity) put(y * w + x, sky(v, (x + .5) / Q + X0, (y + .5) / Q + Y0));
+
+    // Lays one thing into the picture. wetOnly: only where there is water, which was painted after the first time.
+    const blend = (i, c, a) => { const k = i * 4; px[k] += (c[0] - px[k]) * a; px[k + 1] += (c[1] - px[k + 1]) * a; px[k + 2] += (c[2] - px[k + 2]) * a; };
+    const over = (t, wetOnly) => {
+      if (t.a) return beam(t, wetOnly);
+      if (t.kind === 'light') return light(t, wetOnly);
+      const tall = (t.h * f) / t.z;
+      if (tall < 1.2) return;
+      const levels = sprite(t.kind, t.look || 0), wide = (tall * levels[0].w) / levels[0].h, left = mid + (t.x * f) / t.z - wide / 2, head = hor + ((v.eye - t.base) * f) / t.z - tall * (t.sit ?? 1);
+      if (left > x1 || left + wide < x0) return;
+      let n = 0;
+      while (n + 1 < levels.length && levels[n + 1].h >= tall * .9) n++;
+      const src = levels[n], d = src.d, flip = PLANTS.has(t.kind) ? L[0] > 0 : t.flip;
+      const k = (t.shade ?? 1) * (t.glow ? 1 : .55 + .45 * (t.y === undefined ? sunAt(t.x, t.z, t.base + t.h * .5, t) : 1)), tint = t.glow ? [1, 1, 1] : v.tint;
+      const air = airColor(clamp(left + wide / 2, x0, x1)), mirror = wetOnly && t.y === undefined && t.base <= (v.sea ?? -Infinity) + .6;
+      const tr = tint[0] * k, tg = tint[1] * k, tb = tint[2] * k, sw = src.w, xa = Math.max(x0, Math.floor(left)), xb = Math.min(x1, left + wide), behind = t.z - .5;
+      // (kept plain and free of small arrays: this runs for every dot of every blade of grass)
+      for (let y = Math.max(y0, Math.floor(head)), ye = Math.min(y1, head + tall * (mirror ? 1.9 : 1)); y < ye; y++) {
+        const turned = y >= head + tall, yy = turned ? 2 * (head + tall) - y : y, a0 = t.glow ? 0 : thickness(t.z, t.base + t.h * (1 - (yy - head) / tall)), b0 = 1 - a0;
+        const fy = clamp(((yy + .5 - head) / tall) * src.h - .5, 0, src.h - 1.001), iy = Math.floor(fy), vy = fy - iy, line = iy * sw;
+        const sway = turned ? (noise(y / Q * .35, t.x) - .5) * 9 * Q * clamp((y - head - tall) / tall + .2) : 0;
+        for (let x = xa; x < xb; x++) {
+          const i = y * w + x;
+          if (turned ? wet[i] !== 1 : far[i] < behind || (wetOnly && !wet[i])) continue;
+          const dot = x + .5 + sway, fx = ((flip ? left + wide - dot : dot - left) / wide) * sw - .5;
+          if (fx <= -.5 || fx >= sw - .5) continue;
+          const cx = fx < 0 ? 0 : fx > sw - 1.001 ? sw - 1.001 : fx, ix = cx | 0, p = (line + ix) * 4, q = p + 4, r = p + sw * 4, s = r + 4;
+          if (!(d[p + 3] | d[q + 3] | d[r + 3] | d[s + 3])) continue;
+          const vx = cx - ix, wa = (1 - vx) * (1 - vy), wb = vx * (1 - vy), wc = (1 - vx) * vy, wd = vx * vy;
+          const a = (d[p + 3] * wa + d[q + 3] * wb + d[r + 3] * wc + d[s + 3] * wd) / 255;
+          if (a < .02) continue;
+          // the picture's colours are already multiplied by a
+          const m = turned ? .5 : 1, rest = 1 - a * m, o = i * 4, clear = b0 * m, misty = a * a0 * m;
+          px[o] = px[o] * rest + (d[p] * wa + d[q] * wb + d[r] * wc + d[s] * wd) * tr * clear + air[0] * misty;
+          px[o + 1] = px[o + 1] * rest + (d[p + 1] * wa + d[q + 1] * wb + d[r + 1] * wc + d[s + 1] * wd) * tg * clear + air[1] * misty;
+          px[o + 2] = px[o + 2] * rest + (d[p + 2] * wa + d[q + 2] * wb + d[r + 2] * wc + d[s + 2] * wd) * tb * clear + air[2] * misty;
+        }
+      }
+    };
+    const at = p => [mid + (p[0] * f) / p[2], hor + ((v.eye - p[1]) * f) / p[2]];
+    // Posts, rails, poles and wires: round in section, lighter on the sunny side.
+    function beam(t, wetOnly) {
+      const [ax, ay] = at(t.a), [bx, by] = at(t.b), wa = (t.w * f) / t.a[2] / 2, wb = ((t.w2 ?? t.w) * f) / t.b[2] / 2, dx = bx - ax, dy = by - ay, ll = dx * dx + dy * dy || 1, l = Math.sqrt(ll), side = L[0] < 0 ? 1 : -1;
+      const pad = Math.max(wa, wb) + 1, base = lit(t.color, .62 * sunAt(t.x, t.z, t.a[1] + .5));
+      for (let y = Math.max(y0, Math.floor(Math.min(ay, by) - pad)); y <= Math.min(y1 - 1, Math.max(ay, by) + pad); y++) for (let x = Math.max(x0, Math.floor(Math.min(ax, bx) - pad)); x <= Math.min(x1 - 1, Math.max(ax, bx) + pad); x++) {
+        const along = clamp(((x + .5 - ax) * dx + (y + .5 - ay) * dy) / ll), off = ((x + .5 - ax) * dy - (y + .5 - ay) * dx) / l, r = wa + (wb - wa) * along, d = Math.hypot(x + .5 - ax - dx * along, y + .5 - ay - dy * along);
+        const a = clamp(r + .5 - d) * Math.min(1, r * 2 + .15), i = y * w + x;
+        if (a <= 0 || (wetOnly && !wet[i])) continue;
+        const z = t.a[2] + (t.b[2] - t.a[2]) * along;
+        if (far[i] < z - .6) continue;
+        const across = clamp(off / Math.max(r, .5), -1, 1) * (Math.abs(dy) > Math.abs(dx) ? side * Math.sign(-dy || 1) : Math.sign(dx || 1));
+        const c = t.glow ? t.color : times(base, 1 + across * .34 + (noise(x / Q * .9, y / Q * .25) - .5) * .22);
+        blend(i, t.glow ? c : hazy(c, z, t.a[1] + (t.b[1] - t.a[1]) * along, x), a * (t.much ?? 1));
+      }
+    }
+    // A lamp or a fire: its glow in the air and, on a wet street or water, the long shimmer under it.
+    function light(t, wetOnly) {
+      const [cx, cy] = at([t.x, t.base, t.z]), r = (t.r * f) / t.z, much = (t.much ?? .8) * (1 - thickness(t.z, t.base) * .6);
+      for (let y = Math.max(y0, Math.floor(cy - r)); y < Math.min(y1, cy + r); y++) for (let x = Math.max(x0, Math.floor(cx - r)); x < Math.min(x1, cx + r); x++) {
+        const d = Math.hypot(x - cx, y - cy) / r;
+        if (d >= 1 || far[y * w + x] < t.z - 2.5 || (wetOnly && wet[y * w + x] !== 1)) continue;
+        const a = (1 - d) ** 2.6 * much + smooth(.1, .05, d) * .9, i = (y * w + x) * 4;
+        for (let j = 0; j < 3; j++) px[i + j] = Math.min(255, px[i + j] + t.color[j] * a);
+      }
+      const foot = at([t.x, (v.sea ?? v.height(t.x, t.z)), t.z])[1], long = foot - cy;
+      if (t.shimmer && wetOnly) for (let y = Math.max(y0, Math.floor(foot)); y < Math.min(y1, foot + long * 2.6); y++) {
+        const fade = 1 - (y - foot) / (long * 2.6), half = r * .16 * (1 + (1 - fade) * 1.2), off = (noise(y / Q * .4, t.x) - .5) * r * .22;
+        for (let x = Math.max(x0, Math.floor(cx - half * 2)); x < Math.min(x1, cx + half * 2); x++) {
+          const i = y * w + x;
+          if (!wet[i] && !t.always) continue;
+          const a = Math.exp(-(((x - cx - off) / half) ** 2)) * fade * t.shimmer * (.35 + .9 * noise(x / Q * .2, y / Q * .5));
+          for (let j = 0; j < 3; j++) px[i * 4 + j] = Math.min(255, px[i * 4 + j] + t.color[j] * a);
+        }
+      }
+    }
+    for (const t of things) over(t, false);
 
     // water, and wet paving, mirror what is above them, broken up by the ripples
-    for (let y = HOR + 1; y < H; y++) for (let x = X0; x < X1; x++) {
-      const i = y * W + x, kind_ = wet[i];
-      if (!kind_) continue;
-      const z = Math.min(far[i], 4000), xp = ((x - W / 2) / F) * z, fine = clamp(90 / z, .08, 1);
+    let any = false, dome = null;
+    // The sky higher up than this opening shows, which near water mirrors all the same: kept small, and smoothed.
+    const above = (x, y) => {
+      const S = 5, across = Math.ceil((X1 - X0) / S) + 2, down = Math.ceil((Y0 + 260) / S) + 2;
+      if (!dome) { dome = new Float32Array(across * down * 3); for (let j = 0; j < down; j++) for (let i = 0; i < across; i++) dome.set(sky(v, X0 + i * S, j * S - 260), (j * across + i) * 3); }
+      const u = clamp(x / Q / S, 0, across - 1.01), t = clamp((y / Q + Y0 + 260) / S, 0, down - 1.01), i = u | 0, j = t | 0, a = u - i, b = t - j, k = (j * across + i) * 3, n = k + across * 3;
+      return [0, 1, 2].map(c => (dome[k + c] * (1 - a) + dome[k + 3 + c] * a) * (1 - b) + (dome[n + c] * (1 - a) + dome[n + 3 + c] * a) * b);
+    };
+    for (let y = Math.ceil(hor) + 1; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const i = y * w + x, sort = wet[i];
+      if (!sort) continue;
+      any = true;
+      const z = Math.min(far[i], 4000), xp = ((x + .5 - mid) / f) * z, fine = clamp(90 / z, .08, 1), row = (y - hor) / Q;
       const rip = (noise(xp * .5, z * 1.5) - .5) + (noise(xp * 2.1, z * 4.5) - .5) * .5, swell = noise(xp * .09, z * .22) - .5;
-      const rx = clamp(Math.round(x + rip * 16 * fine), X0, X1 - 1), ry = clamp(Math.round(2 * HOR - y + (rip * 60 + swell * 40) * fine - (kind_ === 2 ? 14 : 0)), Y0, HOR);
-      const r = (ry * W + rx) * 4, seen = [px[r], px[r + 1], px[r + 2]];
-      if (kind_ === 2) { put(i, mix([px[i * 4], px[i * 4 + 1], px[i * 4 + 2]], seen, .42)); continue; }
-      const deep = v.water(xp, z), glance = clamp(.92 - (y - HOR) / 520, .18, .92);
-      let c = mix(deep, seen, glance);
-      c = times(c, 1 + rip * .42 * clamp(160 / z) + swell * .2);
-      if (v.sun) {
-        const path = Math.abs(x - v.sun[0]) / (26 + (y - HOR) * .5);
-        if (path < 1 && noise(xp * 3.3, z * 2.6) > .62 + path * .25) c = mix(c, v.sun[2], (1 - path) * .85);
+      const rx = clamp(Math.round(x + rip * 16 * fine * Q), x0, x1 - 1), ry = Math.min(Math.round(2 * hor - y + ((rip * 60 + swell * 40) * fine - (sort === 2 ? 14 : 0)) * Q), Math.floor(hor));
+      const r = (ry * w + rx) * 4, seen = ry < 0 ? above(rx, ry) : [px[r], px[r + 1], px[r + 2]];
+      if (sort === 2) { put(i, mix([px[i * 4], px[i * 4 + 1], px[i * 4 + 2]], seen, .24 + .4 * clamp(1 - row / 420))); continue; }
+      const deep = v.water(xp, z), glance = clamp(.9 - row / 420, .14, .9);
+      let c = mix(deep, seen, glance * (v.glassy || 1));
+      // each wave has a bright face turned to the sky and a dark one turned to us
+      const wave = noise(xp * .22 + rip, z * .5 + swell * 2) - .5, chop = v.chop ?? 1;
+      c = times(c, 1 + (rip * .5 * clamp(160 / z) + wave * .42 * clamp(420 / z) + swell * .24) * chop);
+      if (v.sun && v.glitter !== 0) {
+        const path = Math.abs(x / Q + X0 - v.sun[0]) / (26 + row * .5);
+        if (path < 1) c = mix(c, v.sun[2], smooth(.58 + path * .25, .68 + path * .25, noise(xp * 3.3, z * 2.6)) * (1 - path) * .9 * (v.glitter ?? 1));
       }
-      if (v.foam) c = mix(c, [240, 248, 250], v.foam(xp, z));
-      put(i, hazy(c, z));
+      if (v.foam) c = mix(c, [240, 248, 250], clamp(v.foam(xp, z)));
+      put(i, hazy(c, z, v.sea ?? 0, x));
     }
+    if (any) for (const t of things) over(t, true);
 
-    // the unseen margins just carry the edge outward
-    for (let y = Y0; y < H; y++) {
-      for (let x = 0; x < X0; x++) px.copyWithin((y * W + x) * 4, (y * W + X0) * 4, (y * W + X0 + 1) * 4);
-      for (let x = X1; x < W; x++) px.copyWithin((y * W + x) * 4, (y * W + X1 - 1) * 4, (y * W + X1) * 4);
+    // printed like a photograph: a little more contrast and colour, and a trace of grain
+    const speck = seeded(5), rich = v.rich ?? 1.1, curve = new Float32Array(256);
+    for (let i = 0; i < 256; i++) { const t = i / 255; curve[i] = 255 * (t + (t * t * (3 - 2 * t) - t) * (v.punch ?? .45)); }
+    for (let i = 0; i < px.length; i += 4) {
+      const r = curve[px[i]], a = curve[px[i + 1]], b = curve[px[i + 2]], grey = r * .3 + a * .59 + b * .11, d = (speck() - .5) * 5;
+      px[i] = grey + (r - grey) * rich + d; px[i + 1] = grey + (a - grey) * rich + d; px[i + 2] = grey + (b - grey) * rich + d;
     }
-    for (let y = 0; y < Y0; y++) px.copyWithin(y * W * 4, Y0 * W * 4, (Y0 + 1) * W * 4);
-
-    // things standing in the view, the farthest first
-    const things = v.things ? v.things() : [];
-    for (const t of things) {
-      t.z = Math.max(t.z, 6);
-      t.base = t.y !== undefined ? t.y : Math.max(v.height(t.x, t.z), v.sea ?? -Infinity);
-    }
-    for (const t of things.sort((a, b) => b.z - a.z)) {
-      const levels = sprite(t.kind, t.look || 0), full = levels[0], tall = (t.h * F) / t.z;
-      if (tall < 1.5) continue;
-      const wide = (tall * full.width) / full.height, x0 = W / 2 + (t.x * F) / t.z - wide / 2, y0 = HOR + ((v.eye - t.base) * F) / t.z - tall * (t.sit ?? 1);
-      let n = 0;
-      while (n + 1 < levels.length && levels[n + 1].height >= tall) n++;
-      const src = levels[n];
-      for (let y = Math.max(0, Math.floor(y0)); y < Math.min(H, y0 + tall); y++) for (let x = Math.max(0, Math.floor(x0)); x < Math.min(W, x0 + wide); x++) {
-        const i = y * W + x;
-        if (far[i] < t.z - .5) continue;
-        const u = Math.floor(((t.flip ? x0 + wide - x : x - x0) / wide) * src.width), w = Math.floor(((y - y0) / tall) * src.height);
-        if (u < 0 || w < 0 || u >= src.width || w >= src.height) continue;
-        const k = (w * src.width + u) * 4, a = src.data[k + 3] / 255;
-        if (a < .02) continue;
-        let c = [src.data[k], src.data[k + 1], src.data[k + 2]];
-        if (!t.glow) c = hazy([c[0] * v.tint[0], c[1] * v.tint[1], c[2] * v.tint[2]], t.z);
-        put(i, mix([px[i * 4], px[i * 4 + 1], px[i * 4 + 2]], c, a));
-      }
-    }
-
-    // a little grain, as any photograph has
-    const speck = seeded(5);
-    for (let i = 0; i < px.length; i += 4) { const d = (speck() - .5) * 9; px[i] += d; px[i + 1] += d; px[i + 2] += d; }
     g.putImageData(image, 0, 0);
-    if (v.after) v.after(g, seeded(77));
+    // bright places bleed a little, as they do in a lens
+    const small = canvas(Math.max(1, w >> 4), Math.max(1, h >> 4)), sg = small.getContext('2d');
+    sg.imageSmoothingEnabled = g.imageSmoothingEnabled = true;
+    sg.drawImage(pic, 0, 0, small.width, small.height);
+    g.globalCompositeOperation = 'soft-light'; g.globalAlpha = v.bloom ?? .28; g.drawImage(small, 0, 0, w, h);
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+    if (v.after) { g.save(); g.scale(Q, Q); g.translate(-X0, -Y0); v.after(g, seeded(77), { x: X0, y: Y0, w: X1 - X0, h: Y1 - Y0 }); g.restore(); }
     return pic;
+    });
   }
 
   // ---------- trees, aircraft, ships and the rest ----------
   const sprites = new Map();
-  // Leaves, needles and the like: many small strokes, lighter toward the sun.
+  const PLANTS = new Set(['tree', 'pine', 'snowpine', 'cypress', 'olive', 'palm', 'trunk', 'bush', 'fern', 'rock', 'haystack', 'grass', 'flowers']);
+  const ink = c => `rgb(${c.map(Math.round)})`;
+  // Leaves, needles and the like: many small strokes, lighter toward the sun, which is always up and to the left.
   function foliage(g, rand, cx, cy, rx, ry, n, size, dark, light) {
     for (let i = 0; i < n; i++) {
       const a = rand() * TAU, d = Math.sqrt(rand()), x = cx + Math.cos(a) * d * rx, y = cy + Math.sin(a) * d * ry;
       const sun = clamp(.5 - (x - cx) / rx * .3 - (y - cy) / ry * .45 + (rand() - .5) * .7);
-      g.fillStyle = `rgb(${mix(dark, light, sun).map(Math.round)})`;
+      g.fillStyle = ink(mix(dark, light, sun));
       g.beginPath(); g.ellipse(x, y, size * (.6 + rand()), size * (.3 + rand() * .4), rand() * TAU, 0, TAU); g.fill();
+    }
+  }
+  // A whole head of leaves, in clumps: the shaded ones at the back and below, the sunlit ones over them.
+  function crown(g, rand, cx, cy, rx, ry, { clumps = 44, leaf = 3.6, n = 90, dark = [22, 38, 16], light = [158, 176, 76], spread = .3 } = {}) {
+    const list = Array.from({ length: clumps }, () => {
+      const a = rand() * TAU, d = Math.sqrt(rand()), x = Math.cos(a) * d, y = Math.sin(a) * d;
+      return { x: cx + x * rx, y: cy + y * ry, high: clamp(.5 - x * .28 - y * .42 + (rand() - .5) * .3), r: rx * spread * (.7 + rand() * .6) };
+    }).sort((a, b) => a.high - b.high);
+    for (const { x, y, high, r } of list) {
+      foliage(g, rand, x + r * .2, y + r * .34, r * 1.05, r * .8, n * .5, leaf, times(dark, .62), mix(dark, light, .22 * high));
+      foliage(g, rand, x, y, r, r * .74, n, leaf, mix(dark, light, high * .3), mix(dark, light, .34 + high * .66));
     }
   }
   function bark(g, rand, x0, y0, x1, y1, w0, w1, color) {
     g.fillStyle = color; g.beginPath(); g.moveTo(x0 - w0 / 2, y0); g.lineTo(x1 - w1 / 2, y1); g.lineTo(x1 + w1 / 2, y1); g.lineTo(x0 + w0 / 2, y0); g.fill();
     for (let i = 0; i < 140; i++) {
       const t = rand(), k = rand() - .5, x = x0 + (x1 - x0) * t + k * (w0 + (w1 - w0) * t), y = y0 + (y1 - y0) * t;
-      g.strokeStyle = k < -.1 ? 'rgba(255,225,180,.22)' : 'rgba(10,5,2,.42)'; g.lineWidth = .8 + rand() * 1.8;
+      g.strokeStyle = k < -.1 ? 'rgba(255,225,180,.24)' : 'rgba(10,5,2,.42)'; g.lineWidth = .8 + rand() * 1.8;
       g.beginPath(); g.moveTo(x, y); g.lineTo(x + (x1 - x0) * .06, y - 4 - rand() * 14); g.stroke();
     }
   }
@@ -277,186 +497,354 @@ const scenery = (() => {
   const disc = (g, x, y, rx, ry, fill) => { g.fillStyle = fill; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, TAU); g.fill(); };
   const grad = (g, x0, y0, x1, y1, ...stops) => { const f = g.createLinearGradient(x0, y0, x1, y1); stops.forEach((s, i) => f.addColorStop(i / (stops.length - 1), s)); return f; };
   const stroke = (g, pts, color, width) => { g.strokeStyle = color; g.lineWidth = width; g.lineCap = 'round'; g.beginPath(); pts.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x, y)); g.stroke(); };
+  const blade = (g, x, y, bx, by, w, color) => { g.fillStyle = color; g.beginPath(); g.moveTo(x - w, y); g.quadraticCurveTo(x + (bx - x) * .25, y + (by - y) * .6, bx, by); g.quadraticCurveTo(x + (bx - x) * .35 + w, y + (by - y) * .55, x + w, y); g.fill(); };
+  const grime = (g, rand, n, x, y, w, h, rgb, much) => { for (let i = 0; i < n; i++) box(g, x + rand() * w, y + rand() * h, 2 + rand() * 6, 1.6, `rgba(${rgb},${rand() * much})`); };
 
+  // A fir or spruce, bough over bough from the ground up, with or without its load of snow.
+  function conifer(g, rand, snow) {
+    bark(g, rand, 96, 384, 96, 60, 15, 3, '#3a2a1c');
+    const tiers = 21;
+    for (let i = 0; i < tiers; i++) {
+      const t = i / (tiers - 1), y = 340 - Math.pow(t, .92) * 312, reach = (1 - t * .95) * 76 * (.82 + rand() * .32), boughs = 13 - Math.floor(t * 6);
+      const ways = Array.from({ length: boughs }, (_, b) => Math.cos(((b + rand() * .6) / boughs) * Math.PI)).sort((a, b) => Math.abs(b) - Math.abs(a));
+      for (const out of ways) {
+        const ex = 96 + out * reach, ey = y + 9 + (1 - Math.abs(out)) * reach * .36 + rand() * 9, sunny = clamp(.52 - out * .42);
+        for (let n = 0; n < 9 + reach * .42; n++) {
+          const s = Math.sqrt(rand()), x = 96 + (ex - 96) * s, yy = y + (ey - y) * s * s + (rand() - .5) * 4;
+          stroke(g, [[x, yy], [x + out * 7 + (rand() - .5) * 7, yy + 4 + rand() * 9]], ink(mix([10, 26, 20], snow ? [58, 88, 66] : [92, 128, 62], clamp(sunny * (.3 + rand() * .7) + s * .2 - .1))), 1.5 + rand() * 1.5);
+        }
+        if (snow) for (let n = 0; n < 3 + reach * .16; n++) {
+          const s = .25 + rand() * .75, x = 96 + (ex - 96) * s, yy = y + (ey - y) * s * s - 1 - rand() * 2;
+          disc(g, x, yy, 2.4 + rand() * 4.6, 1.3 + rand() * 1.9, ink(mix([148, 172, 212], [252, 253, 255], clamp(sunny * 1.15 + (rand() - .5) * .4))));
+        }
+      }
+    }
+  }
+  function grassy(g, rand, n, tall, low, high, wide = 192, foot = 96) {
+    for (let i = 0; i < n; i++) { // the back of the clump first; its foot is a rounded patch, not a line
+      const t = i / n, across = (rand() + rand()) - 1, x = wide * (.5 + .44 * across), up = tall * (.4 + rand() * .55) * (1 - Math.abs(across) * .55), y = foot - 20 * Math.sqrt(1 - across * across) * (1 - t) - rand() * 5;
+      blade(g, x, y, x + (rand() - .42) * up * .7, y - up * (1 - .2 * (1 - t)), .9 + rand() * 1.1, ink(mix(low, high, clamp(t * .6 + rand() * .45))));
+    }
+    g.globalCompositeOperation = 'destination-out'; g.fillStyle = grad(g, 0, foot - 22, 0, foot, 'rgba(0,0,0,0)', 'rgba(0,0,0,.85)'); g.fillRect(0, foot - 22, wide, 30); g.globalCompositeOperation = 'source-over';
+  }
+  const star = (g, x, y, r, fill) => shape(g, Array.from({ length: 10 }, (_, i) => { const a = i * Math.PI / 5, k = i % 2 ? r * .42 : r; return [x + Math.sin(a) * k, y - Math.cos(a) * k]; }), fill);
+
+  // Each is its size on paper and how to draw it. look: which of several of that kind.
   const DRAW = {
-    tree: [256, 320, (g, rand) => {
-      bark(g, rand, 128, 320, 126, 170, 26, 14, '#43301f');
-      for (const [x, y] of [[70, 140], [190, 150], [128, 90]]) stroke(g, [[126, 210], [x, y]], '#3a2a1a', 7);
-      for (let i = 0; i < 46; i++) {
-        const a = rand() * TAU, d = Math.sqrt(rand()), x = 128 + Math.cos(a) * d * 92, y = 130 + Math.sin(a) * d * 92;
-        const high = clamp((200 - y) / 150 - (x - 128) / 500);
-        foliage(g, rand, x, y, 30, 25, 130, 4.2, mix([20, 36, 14], [34, 56, 20], high), mix([62, 94, 34], [156, 176, 76], high));
-      }
+    tree: [320, 352, (g, rand, look) => {
+      bark(g, rand, 160, 352, 158, 190, 30, 15, '#43301f');
+      for (const [x, y] of [[86, 158], [236, 166], [160, 96], [120, 120], [204, 116]]) stroke(g, [[158, 232], [(158 + x) / 2, (232 + y) / 2 - 8], [x, y]], '#35261a', 7);
+      const tone = [[[20, 38, 15], [162, 180, 78]], [[24, 44, 20], [140, 170, 74]], [[32, 42, 14], [184, 184, 80]], [[16, 36, 20], [124, 158, 78]]][look % 4];
+      crown(g, rand, 160, 142 + (look % 2) * 8, 120 + (look % 3) * 9, 108, { clumps: 58, n: 96, leaf: 3.7, dark: tone[0], light: tone[1], spread: .27 });
     }],
-    pine: [192, 384, (g, rand) => {
-      bark(g, rand, 96, 384, 96, 40, 17, 3, '#3a2a1c');
-      for (let y = 40; y < 352; y += 11) {
-        const reach = 7 + (y - 30) * .25 * (.8 + rand() * .4);
-        for (const k of [-1, 1]) for (let i = 0; i < reach * 1.5; i++) {
-          const t = rand(), x = 96 + k * t * reach, yy = y + t * t * 20 + (rand() - .5) * 13;
-          stroke(g, [[x, yy], [x + k * (3 + rand() * 6), yy + 2 + rand() * 7]], `rgb(${mix([14, 32, 22], [66, 100, 62], clamp((k < 0 ? .7 : .25) * rand() + t * .3))})`, 1.6 + rand() * 1.6);
-        }
-      }
+    olive: [256, 208, (g, rand) => {
+      bark(g, rand, 120, 208, 104, 120, 20, 12, '#5a4c3c'); bark(g, rand, 132, 208, 156, 124, 16, 9, '#4c4032');
+      crown(g, rand, 128, 84, 106, 66, { clumps: 46, n: 90, leaf: 3, dark: [44, 54, 38], light: [180, 190, 146], spread: .26 });
     }],
-    snowpine: [192, 384, (g, rand) => {
-      DRAW.pine[2](g, rand);
-      for (let y = 40; y < 352; y += 22) {
-        const reach = 7 + (y - 30) * .24;
-        for (let i = 0; i < reach * 1.7; i++) {
-          const x = 96 + (rand() - .5) * 1.9 * reach, yy = y + ((x - 96) / reach) ** 2 * 15 + rand() * 5;
-          disc(g, x, yy, 2.5 + rand() * 5, 1.5 + rand() * 2.4, `rgba(${x < 96 ? '246,250,255' : '196,212,236'},.93)`);
-        }
-      }
-    }],
+    pine: [192, 384, (g, rand) => conifer(g, rand, false)],
+    snowpine: [192, 384, (g, rand) => conifer(g, rand, true)],
     cypress: [96, 384, (g, rand) => {
       bark(g, rand, 48, 384, 48, 340, 10, 9, '#43301f');
-      for (let y = 30; y < 355; y += 9) foliage(g, rand, 48, y, 6 + Math.sin(Math.min(1, (y - 20) / 270) * Math.PI * .72) * 27, 17, 80, 2.8, [16, 34, 20], [78, 104, 46]);
+      for (let y = 356; y > 22; y -= 7) { const half = 6 + Math.sin(Math.min(1, (y - 14) / 290) * Math.PI * .7) * 27; foliage(g, rand, 48, y, half, 17, 64, 2.6, [12, 30, 18], [88, 116, 50]); foliage(g, rand, 48 + half * .5, y, half * .5, 15, 20, 2.6, [10, 24, 16], [30, 52, 26]); }
     }],
-    palm: [384, 384, (g, rand) => {
-      let px = 170, py = 384;
-      for (let i = 1; i <= 26; i++) {
-        const t = i / 26, x = 170 + t * t * 52, y = 384 - t * 262, w = 19 - t * 9;
-        stroke(g, [[px, py], [x, y]], i % 2 ? '#6a5034' : '#80633f', w); stroke(g, [[x - w / 2, y], [x + w / 2, y + 2]], 'rgba(30,18,8,.6)', 2);
+    palm: [448, 448, (g, rand, look) => {
+      let px = 190, py = 448;
+      const bend = 40 + look * 22;
+      for (let i = 1; i <= 34; i++) {
+        const t = i / 34, x = 190 + t * t * bend, y = 448 - t * 300, w = 20 - t * 10;
+        stroke(g, [[px, py], [x, y]], i % 2 ? '#6a5034' : '#80633f', w); stroke(g, [[x - w * .3, y + 6], [x - w * .28, y]], 'rgba(255,226,176,.4)', 3); stroke(g, [[x - w / 2, y], [x + w / 2, y + 2]], 'rgba(30,18,8,.6)', 1.8);
         px = x; py = y;
       }
-      for (let n = 0; n < 11; n++) {
-        const a = -Math.PI * (n / 10) * 1.2 + .3, reach = 110 + rand() * 50, pts = [];
-        for (let i = 0; i <= 16; i++) { const t = i / 16; pts.push([px + Math.cos(a) * reach * t, py + Math.sin(a) * reach * t * .75 + t * t * 80]); }
-        const shade = n % 3;
-        for (let i = 1; i < 16; i++) for (const k of [-1, 1]) {
-          const [x, y] = pts[i], long = 34 * (1 - (i / 16) ** 2) + 6;
-          stroke(g, [[x, y], [x + Math.cos(a) * long * .7 + k * Math.sin(a) * long * .35, y + long * .55 + k * 6 + rand() * 6]], ['#1f4a22', '#336a2a', '#5a8a32'][shade], 2.4);
+      const fronds = Array.from({ length: 17 }, (_, n) => ({ a: -Math.PI * (n / 16) * 1.3 + .47 + (rand() - .5) * .12, reach: 128 + rand() * 56, back: rand() })).sort((a, b) => b.back - a.back);
+      for (const { a, reach, back } of fronds) {
+        const pts = [];
+        for (let i = 0; i <= 22; i++) { const t = i / 22; pts.push([px + Math.cos(a) * reach * t, py + Math.sin(a) * reach * t * .78 + t * t * 92]); }
+        for (let i = 1; i < 22; i++) for (const k of [-1, 1]) {
+          const [x, y] = pts[i], long = 42 * (1 - (i / 22) ** 2) + 7, sun = clamp(.5 - Math.cos(a) * .25 - Math.sin(a) * .3 - back * .3 + k * .12);
+          blade(g, x, y, x + Math.cos(a) * long * .7 + k * Math.sin(a) * long * .36, y + long * .55 + k * 6 + rand() * 6, 1.7, ink(mix([18, 48, 24], [150, 176, 70], clamp(sun + (rand() - .5) * .25))));
         }
-        stroke(g, pts, '#8a9a46', 2.5);
+        stroke(g, pts, '#a2a652', 2.2);
       }
-      for (const [x, y] of [[-9, 6], [7, 9], [1, 17]]) disc(g, px + x, py + y, 8, 9, '#5a3a18');
+      for (const [x, y] of [[-10, 7], [8, 10], [0, 19], [14, 2]]) { disc(g, px + x, py + y, 9, 10, '#5a3a18'); disc(g, px + x - 3, py + y - 3, 3, 4, '#a2763e'); }
     }],
-    trunk: [256, 512, (g, rand) => {
-      stroke(g, [[124, 170], [176, 112], [198, 52]], '#3c332a', 9); stroke(g, [[120, 262], [76, 206], [58, 160]], '#3c332a', 7);
-      shape(g, [[96, 512], [110, 478], [112, 0], [142, 0], [148, 478], [166, 512]], grad(g, 96, 0, 166, 0, '#8a7a62', '#5a4d3c', '#1e1912'));
-      for (let i = 0; i < 520; i++) {
-        const x = 112 + rand() * 32, y = rand() * 512;
-        stroke(g, [[x, y], [x + (rand() - .5) * 3, y + 8 + rand() * 26]], rand() < .35 ? 'rgba(196,178,146,.28)' : 'rgba(18,12,6,.38)', 1 + rand() * 1.6);
+    trunk: [320, 768, (g, rand, look) => {
+      const lean = (look % 3 - 1) * 12;
+      for (const [x0, y0, x1, y1, x2, y2] of [[158, 250, 226, 168, 252, 70], [152, 390, 92, 312, 70, 226], [162, 140, 108, 84, 92, 20]]) { stroke(g, [[x0 + lean * .6, y0], [x1, y1]], '#3c332a', 13); stroke(g, [[x1, y1], [x2, y2]], '#3c332a', 8); }
+      shape(g, [[112, 768], [134, 722], [141 + lean * .5, 380], [144 + lean, 0], [178 + lean, 0], [181 + lean * .5, 380], [188, 722], [214, 768]], grad(g, 120, 0, 204, 0, '#a2906e', '#6a5a46', '#2c251c', '#16120d'));
+      for (let i = 0; i < 1500; i++) {
+        const y = rand() * 768, x = 138 + lean * (1 - y / 768) + rand() * 48;
+        stroke(g, [[x, y], [x + (rand() - .5) * 4, y + 8 + rand() * 30]], x < 156 && rand() < .6 ? 'rgba(226,206,166,.24)' : 'rgba(16,10,5,.34)', .9 + rand() * 1.7);
       }
-      for (let i = 0; i < 60; i++) disc(g, 112 + rand() * 12, 250 + rand() * 250, 1 + rand() * 4, 1 + rand() * 5, 'rgba(96,128,52,.4)');
-      for (const [x, y] of [[62, 66], [196, 58], [128, 40], [56, 150], [204, 120]]) for (let i = 0; i < 4; i++) foliage(g, rand, x + (rand() - .5) * 50, y + (rand() - .5) * 40, 28, 24, 90, 4.4, [24, 40, 18], [124, 146, 76]);
+      for (let i = 0; i < 300; i++) { const y = 470 + Math.sqrt(rand()) * 290; disc(g, 136 + rand() * (22 + (y - 420) * .06), y, 1 + rand() * 3, 1 + rand() * 4, `rgba(${84 + rand() * 40},${104 + rand() * 30},50,.3)`); }
+      for (const [x, y] of [[74, 60], [250, 70], [160, 40], [66, 220], [262, 150], [210, 30]]) crown(g, rand, x, y, 62, 44, { clumps: 9, n: 70, leaf: 4.6, dark: [22, 40, 18], light: [148, 168, 84], spread: .5 });
     }],
-    bush: [192, 128, (g, rand) => { for (let i = 0; i < 9; i++) foliage(g, rand, 40 + rand() * 112, 70 + rand() * 30, 38, 30, 150, 3.6, [22, 36, 14], [128, 146, 66]); }],
-    tuft: [128, 128, (g, rand) => {
-      for (let i = 0; i < 90; i++) { const x = 64 + (rand() - .5) * 70; stroke(g, [[x, 128], [x + (rand() - .5) * 26, 90 - rand() * 20], [x + (rand() - .5) * 52, 56 + rand() * 40]], `rgb(${mix([46, 66, 22], [156, 168, 78], rand())})`, 1.8); }
+    bush: [192, 128, (g, rand, look) => crown(g, rand, 96, 82, 78, 40, { clumps: 30, n: 80, leaf: 2.9, dark: [[30, 50, 18], [40, 58, 22], [26, 52, 30]][look % 3], light: [[166, 188, 82], [190, 190, 92], [134, 176, 92]][look % 3], spread: .28 })],
+    fern: [192, 128, (g, rand) => {
+      for (let n = 0; n < 11; n++) {
+        const a = -Math.PI * (.06 + .88 * n / 10), reach = 70 + rand() * 26;
+        for (let i = 2; i < 17; i++) { const t = i / 17, x = 96 + Math.cos(a) * reach * t, y = 124 + Math.sin(a) * reach * t * 1.15 + t * t * 34; for (const k of [-1, 1]) blade(g, x, y, x + Math.cos(a + k * 1.1) * 17 * (1 - t) + k, y + Math.sin(a + k * 1.1) * 14 * (1 - t) + 4, 1.5, ink(mix([26, 54, 20], [150, 180, 78], clamp(.35 + t * .4 + (rand() - .5) * .4)))); }
+      }
     }],
-    poppies: [128, 128, (g, rand) => {
-      DRAW.tuft[2](g, rand);
-      for (let i = 0; i < 7; i++) { const x = 20 + rand() * 88, y = 34 + rand() * 46; stroke(g, [[x, 122], [x, y]], '#4a6026', 2); disc(g, x, y, 10, 7, '#a81e16'); disc(g, x - 3, y - 2, 6, 4, '#d8452c'); disc(g, x, y, 3, 2, '#1c0c08'); }
+    grass: [192, 96, (g, rand, look) => grassy(g, rand, 170, 78, [[40, 62, 20], [60, 74, 26], [104, 92, 48], [64, 56, 30]][look % 4], [[150, 178, 74], [178, 184, 88], [222, 202, 128], [150, 116, 62]][look % 4])],
+    flowers: [192, 112, (g, rand, look) => {
+      grassy(g, rand, 110, 84, [42, 64, 22], [146, 172, 74], 192, 112);
+      const bloom = [['#f6f3e6', '#e8b830'], ['#c8281c', '#1c0c08'], ['#8a62c0', '#5a3a92'], ['#f0c02e', '#a8741c']][look % 4];
+      for (let i = 0; i < 17; i++) {
+        const x = 18 + rand() * 156, y = 20 + rand() * 54, r = 4 + rand() * 3.5;
+        stroke(g, [[x + 2, 108], [x, y]], '#55702c', 1.4);
+        if (look % 4 === 2) for (let k = 0; k < 9; k++) disc(g, x + (rand() - .5) * 5, y + k * 3.4, 3.2, 2.2, k % 2 ? bloom[0] : bloom[1]);
+        else { for (let k = 0; k < 6; k++) disc(g, x + Math.cos(k * 1.05) * r * .7, y + Math.sin(k * 1.05) * r * .45, r * .56, r * .42, bloom[0]); disc(g, x, y, r * .36, r * .26, bloom[1]); disc(g, x - r * .4, y - r * .3, r * .3, r * .18, 'rgba(255,255,255,.4)'); }
+      }
+    }],
+    rock: [192, 112, (g, rand, look) => {
+      const cold = look % 4 === 3, pts = Array.from({ length: 12 }, (_, i) => { const a = Math.PI + Math.PI * i / 11; return [96 + Math.cos(a) * (76 + rand() * 14), 108 + Math.sin(a) * (66 + rand() * 30) * (i % 11 ? 1 : 0)]; });
+      shape(g, pts, grad(g, 30, 10, 150, 110, cold ? '#f4f8ff' : '#c2b9a6', cold ? '#9db4d4' : '#857b6c', cold ? '#56708e' : '#3c362e'));
+      g.save(); g.globalCompositeOperation = 'source-atop';
+      for (let i = 0; i < 150; i++) { const x = 10 + rand() * 172, y = 10 + rand() * 100; stroke(g, [[x, y], [x + 4 + rand() * 16, y + (rand() - .3) * 9]], rand() < .62 - (x - 96) / 240 ? 'rgba(255,248,230,.22)' : 'rgba(30,26,24,.16)', 1 + rand() * 2); }
+      if (!cold) for (let i = 0; i < 70; i++) disc(g, 20 + rand() * 150, 60 + rand() * 50, 2 + rand() * 7, 1 + rand() * 3, 'rgba(98,118,56,.35)');
+      g.restore();
+    }],
+    haystack: [192, 176, (g, rand) => {
+      shape(g, [[18, 174], [26, 110], [58, 54], [96, 14], [134, 54], [166, 110], [174, 174]], grad(g, 20, 20, 170, 150, '#f0d48a', '#c69a4c', '#6e4c22'));
+      for (let i = 0; i < 900; i++) { const y = 20 + rand() * 152, half = 10 + (y - 14) * .47, x = 96 + (rand() - .5) * 2 * Math.min(78, half); stroke(g, [[x, y], [x + (x - 96) * .09 + (rand() - .5) * 6, y + 8 + rand() * 11]], rand() < .55 - (x - 96) / 220 ? 'rgba(255,236,170,.5)' : 'rgba(84,52,18,.34)', 1.1); }
+    }],
+    cow: [192, 128, (g, rand, look) => {
+      const hide = ['#6e3a22', '#2a2422', '#e6dccb'][look % 3], patch = ['#8a4c2e', '#ece6da', '#7a4630'][look % 3];
+      for (const [x, k] of [[56, 1], [72, .8], [124, .8], [138, 1]]) shape(g, [[x, 78], [x + 11, 78], [x + 8, 124], [x + 2, 124]], k < 1 ? '#2c1c14' : hide);
+      disc(g, 98, 62, 56, 25, hide); disc(g, 98, 74, 50, 15, 'rgba(0,0,0,.25)'); disc(g, 84, 54, 21, 12, patch); disc(g, 126, 60, 15, 12, patch);
+      shape(g, [[48, 46], [24, 62], [8, 88], [18, 100], [36, 88], [56, 76]], hide); disc(g, 14, 95, 8, 7, '#c9a28c'); stroke(g, [[30, 58], [38, 50]], hide, 6);
+      stroke(g, [[92, 40], [130, 44]], 'rgba(255,240,214,.35)', 5); stroke(g, [[152, 52], [160, 84], [157, 104]], hide, 4);
+    }],
+    // the wind pump every farm had
+    windpump: [192, 448, g => {
+      for (const [a, b] of [[62, 90], [130, 102]]) stroke(g, [[a, 448], [b, 96]], '#8c8f90', 5);
+      for (let y = 430, i = 0; y > 110; y -= 46, i++) { const l = 62 + (448 - y) * .08, r = 130 - (448 - y) * .08; stroke(g, [[l, y], [r, y]], '#74787a', 3); stroke(g, i % 2 ? [[l, y], [r - 3, y - 46]] : [[r, y], [l + 3, y - 46]], '#63676a', 2); }
+      stroke(g, [[96, 80], [170, 74]], '#777c80', 4); shape(g, [[150, 52], [190, 46], [190, 100], [150, 92]], grad(g, 150, 46, 190, 100, '#d6dade', '#8b9298'));
+      for (let i = 0; i < 18; i++) { const a = i * TAU / 18; shape(g, [[96 + Math.cos(a) * 16, 78 + Math.sin(a) * 16], [96 + Math.cos(a - .1) * 66, 78 + Math.sin(a - .1) * 66], [96 + Math.cos(a + .14) * 66, 78 + Math.sin(a + .14) * 66]], i % 2 ? '#c8cdd1' : '#9aa1a7'); }
+      disc(g, 96, 78, 9, 9, '#4e5458');
+    }],
+    // a parachutist, a long way off
+    chute: [96, 128, g => {
+      g.fillStyle = grad(g, 10, 10, 86, 50, '#fbfbf2', '#c6c9c0', '#82887e'); g.beginPath(); g.moveTo(6, 50); g.quadraticCurveTo(10, 4, 48, 4); g.quadraticCurveTo(86, 4, 90, 50); g.quadraticCurveTo(76, 42, 62, 50); g.quadraticCurveTo(48, 42, 34, 50); g.quadraticCurveTo(20, 42, 6, 50); g.fill();
+      for (const x of [7, 34, 62, 89]) stroke(g, [[x, 50], [48, 100]], 'rgba(60,62,54,.7)', 1.6);
+      stroke(g, [[48, 100], [48, 122]], '#2e3020', 7);
+    }],
+    // a twin-engined transport from the side
+    dakota: [512, 160, g => {
+      shape(g, [[18, 84], [40, 62], [96, 50], [300, 48], [410, 60], [492, 74], [494, 84], [400, 104], [110, 108], [36, 100]], grad(g, 0, 48, 0, 108, '#8b8f6c', '#5f6346', '#34372a'));
+      shape(g, [[412, 62], [452, 8], [482, 10], [488, 78]], '#5c6044'); shape(g, [[400, 76], [500, 70], [498, 82], [410, 88]], '#3f432f');
+      shape(g, [[150, 90], [292, 86], [262, 112], [130, 112]], '#3b3e2c'); shape(g, [[112, 84], [204, 82], [204, 106], [118, 108], [104, 96]], '#6c7052'); disc(g, 106, 96, 5, 34, 'rgba(210,214,200,.5)');
+      for (let x = 196; x < 372; x += 28) disc(g, x, 68, 6, 6, '#20272c'); shape(g, [[52, 60], [86, 52], [88, 64], [50, 70]], '#26323a');
+      for (const x of [318, 334, 350]) box(g, x, 46, 8, 60, x === 334 ? '#20221a' : '#ecebdc'); stroke(g, [[60, 56], [300, 50], [420, 62]], 'rgba(255,255,230,.4)', 2.5);
     }],
     // a single-engined fighter with a red tail, standing on its wheels
     fighter: [512, 192, g => {
-      disc(g, 256, 178, 215, 9, 'rgba(20,16,8,.45)');
-      const skin = grad(g, 0, 56, 0, 130, '#f4f7fa', '#aab3bc', '#5c656e');
+      const skin = grad(g, 0, 56, 0, 130, '#fbfdff', '#b4bec8', '#566069');
       shape(g, [[58, 96], [92, 78], [180, 72], [250, 66], [300, 70], [430, 84], [486, 90], [486, 100], [420, 112], [250, 124], [130, 122], [66, 112]], skin);
-      shape(g, [[428, 84], [462, 22], [488, 22], [490, 92]], grad(g, 430, 20, 490, 90, '#e0443a', '#8e1a14'));
+      shape(g, [[428, 84], [462, 22], [488, 22], [490, 92]], grad(g, 430, 20, 490, 90, '#ee4e42', '#8e1a14')); stroke(g, [[472, 24], [470, 90]], 'rgba(60,8,6,.6)', 2);
       shape(g, [[420, 96], [500, 90], [500, 100], [430, 104]], '#b0261e');
-      shape(g, [[58, 96], [92, 78], [96, 120], [66, 112]], '#b9281e');
-      shape(g, [[210, 72], [244, 48], [290, 52], [318, 72]], grad(g, 215, 48, 310, 72, '#cfe6f6', '#33485a', '#7d93a6'));
-      stroke(g, [[262, 50], [258, 72]], '#54606a', 3);
+      shape(g, [[58, 96], [92, 78], [96, 120], [66, 112]], '#c42d22'); shape(g, [[96, 77], [112, 75], [114, 121], [98, 120]], '#e6c23e');
+      for (let x = 122; x < 178; x += 11) stroke(g, [[x, 88], [x + 6, 87]], '#1c1e20', 3.4);
+      shape(g, [[210, 72], [244, 48], [290, 52], [318, 72]], grad(g, 215, 48, 310, 72, '#dcf0fc', '#33485a', '#8ba2b6')); disc(g, 258, 62, 6, 7, '#2a2420');
+      stroke(g, [[262, 50], [258, 72]], '#54606a', 3); stroke(g, [[242, 48], [290, 52]], '#76828c', 3);
       shape(g, [[220, 116], [300, 114], [322, 128], [292, 134]], '#58606a'); // belly scoop
-      shape(g, [[178, 98], [292, 96], [214, 146], [166, 144]], grad(g, 180, 96, 200, 146, '#d2d8de', '#5e6771'));
-      stroke(g, [[178, 98], [166, 144]], '#eef2f6', 3); shape(g, [[214, 146], [166, 144], [168, 136], [222, 138]], '#c0342a');
-      disc(g, 52, 100, 7, 66, 'rgba(60,64,70,.28)'); shape(g, [[36, 100], [58, 84], [62, 116]], '#b9281e');
-      for (const x of [178, 250]) { stroke(g, [[x, 122], [x - 8, 160]], '#3a3f44', 6); disc(g, x - 8, 162, 15, 15, '#141414'); disc(g, x - 8, 162, 6, 6, '#8a9096'); }
-      stroke(g, [[440, 108], [446, 160]], '#3a3f44', 4); disc(g, 446, 164, 8, 8, '#141414');
-      disc(g, 372, 97, 15, 15, '#1d2f6a'); shape(g, [[372, 84], [376, 94], [386, 94], [378, 100], [381, 110], [372, 104], [363, 110], [366, 100], [358, 94], [368, 94]], '#f2f4f6');
-      stroke(g, [[100, 84], [300, 74], [440, 88]], 'rgba(255,255,255,.55)', 2);
+      shape(g, [[178, 98], [292, 96], [214, 146], [166, 144]], grad(g, 180, 96, 200, 146, '#dfe5ea', '#5e6771'));
+      stroke(g, [[178, 98], [166, 144]], '#f6f9fb', 3); shape(g, [[214, 146], [166, 144], [168, 136], [222, 138]], '#c0342a');
+      disc(g, 52, 100, 5, 64, 'rgba(40,42,46,.55)'); disc(g, 52, 42, 4, 7, '#e6c23e'); shape(g, [[36, 100], [58, 84], [62, 116]], '#c42d22');
+      for (const x of [178, 250]) { stroke(g, [[x, 122], [x - 8, 160]], '#3a3f44', 6); shape(g, [[x - 10, 124], [x + 8, 124], [x + 2, 152], [x - 12, 152]], '#98a2ab'); disc(g, x - 8, 170, 16, 16, '#141414'); disc(g, x - 8, 170, 7, 7, '#9aa0a6'); }
+      stroke(g, [[440, 108], [446, 168]], '#3a3f44', 4); disc(g, 446, 176, 8, 8, '#141414');
+      disc(g, 372, 97, 16, 15, '#1d2f6a'); star(g, 372, 97, 14, '#f2f4f6'); box(g, 346, 93, 11, 8, '#f2f4f6'); box(g, 387, 93, 11, 8, '#f2f4f6');
+      for (const x of [140, 204, 326, 408]) stroke(g, [[x, 80], [x + 2, 116]], 'rgba(40,48,56,.3)', 1.3);
+      stroke(g, [[100, 84], [300, 74], [440, 88]], 'rgba(255,255,255,.75)', 2.5);
+    }],
+    // the bent-winged fighter of the islands
+    corsair: [512, 192, g => {
+      const skin = grad(g, 0, 60, 0, 130, '#5f86b4', '#2c4a74', '#8ea6bc');
+      shape(g, [[44, 74], [66, 64], [200, 62], [300, 66], [430, 82], [492, 90], [490, 100], [400, 116], [200, 128], [70, 124], [46, 112]], skin);
+      shape(g, [[424, 82], [446, 30], [474, 26], [488, 88]], grad(g, 430, 20, 490, 90, '#4f78a8', '#1d3658')); shape(g, [[420, 94], [498, 88], [498, 97], [430, 102]], '#1f3a5e');
+      shape(g, [[204, 64], [226, 44], [262, 44], [286, 64]], grad(g, 210, 44, 280, 64, '#e2f2fb', '#2e4358', '#87a0b6')); stroke(g, [[244, 44], [244, 64]], '#31506f', 3);
+      shape(g, [[150, 104], [250, 100], [216, 138], [196, 156], [150, 152], [168, 132]], grad(g, 0, 100, 0, 156, '#4a719f', '#1b3352')); shape(g, [[150, 152], [196, 156], [150, 116], [104, 112], [96, 120]], '#3a618f');
+      disc(g, 44, 94, 8, 24, '#1a2430'); disc(g, 36, 94, 4, 66, 'rgba(30,32,36,.5)'); shape(g, [[24, 94], [44, 84], [44, 104]], '#d8d8d0');
+      for (const x of [160, 232]) { stroke(g, [[x, 138], [x - 4, 168]], '#22303e', 7); disc(g, x - 4, 174, 16, 16, '#141414'); disc(g, x - 4, 174, 7, 7, '#8a949c'); } disc(g, 452, 122, 8, 8, '#141414');
+      disc(g, 356, 94, 17, 16, '#17284e'); star(g, 356, 94, 14, '#f4f6f8'); box(g, 328, 89, 12, 9, '#f4f6f8'); box(g, 372, 89, 12, 9, '#f4f6f8'); box(g, 92, 84, 24, 22, '#f0f0e8'); shape(g, [[92, 106], [116, 84], [116, 106]], '#1c2a3c');
+      stroke(g, [[70, 70], [200, 66], [420, 86]], 'rgba(230,242,255,.5)', 2.5);
     }],
     jet: [512, 192, g => {
-      const skin = grad(g, 0, 60, 0, 130, '#c3cbd4', '#76808c', '#414a56');
+      const skin = grad(g, 0, 60, 0, 130, '#d3dbe4', '#808a96', '#414a56');
       shape(g, [[20, 108], [110, 92], [200, 76], [330, 80], [470, 92], [480, 112], [330, 124], [150, 120]], skin);
       shape(g, [[370, 84], [440, 24], [466, 24], [454, 92]], '#4a525e'); shape(g, [[438, 34], [466, 34], [462, 48], [428, 48]], '#14161a');
-      shape(g, [[210, 100], [360, 98], [430, 136], [380, 140]], grad(g, 0, 98, 0, 140, '#8d97a3', '#4a535f'));
+      shape(g, [[210, 100], [360, 98], [430, 136], [380, 140]], grad(g, 0, 98, 0, 140, '#9da7b3', '#4a535f'));
       shape(g, [[130, 88], [176, 62], [232, 76]], grad(g, 140, 62, 220, 80, '#bfe0f4', '#2a3c4e'));
       disc(g, 478, 102, 9, 13, '#1a1c20'); disc(g, 492, 102, 13, 7, 'rgba(255,170,90,.8)');
-      stroke(g, [[40, 106], [200, 82], [440, 94]], 'rgba(255,255,255,.4)', 2);
+      stroke(g, [[40, 106], [200, 82], [440, 94]], 'rgba(255,255,255,.5)', 2);
     }],
-    carrier: [768, 192, (g, rand) => {
-      shape(g, [[20, 120], [748, 116], [700, 172], [80, 176]], grad(g, 0, 116, 0, 176, '#7d8894', '#48525e'));
-      box(g, 14, 110, 740, 12, '#59636f');
-      box(g, 440, 60, 110, 52, '#76818d'); box(g, 462, 36, 62, 26, '#6a7480'); stroke(g, [[492, 36], [492, 4]], '#56606c', 4); stroke(g, [[466, 18], [520, 18]], '#56606c', 3);
-      for (let x = 450; x < 545; x += 12) box(g, x, 70, 6, 6, '#2a323c');
-      for (let x = 90; x < 700; x += 46) if (x < 410 || x > 570) { shape(g, [[x, 108], [x + 30, 104], [x + 36, 110]], '#3c4550'); shape(g, [[x + 24, 105], [x + 30, 94], [x + 33, 108]], '#3c4550'); }
-      for (let i = 0; i < 160; i++) box(g, 80 + rand() * 620, 124 + rand() * 44, 2 + rand() * 9, 2, 'rgba(20,26,34,.4)');
-      stroke(g, [[30, 178], [200, 174], [520, 180], [740, 172]], 'rgba(236,244,250,.75)', 6);
+    carrier: [1024, 224, (g, rand) => {
+      shape(g, [[26, 142], [1000, 138], [948, 206], [90, 210]], grad(g, 0, 138, 0, 210, '#8f9aa6', '#5f6a77', '#3c4651'));
+      shape(g, [[6, 128], [1016, 124], [1004, 144], [40, 148]], grad(g, 0, 124, 0, 148, '#737e8a', '#454f5a'));
+      box(g, 590, 72, 146, 54, '#8793a0'); box(g, 612, 44, 92, 30, '#7c8895'); box(g, 626, 26, 46, 20, '#8b97a3'); for (const [x, y, w] of [[612, 54, 92], [596, 84, 134]]) box(g, x, y, w, 6, '#25303a');
+      shape(g, [[690, 44], [722, 40], [728, 72], [694, 72]], '#5e6975'); stroke(g, [[650, 28], [650, 0]], '#4c5660', 5); stroke(g, [[626, 10], [674, 10]], '#4c5660', 4); disc(g, 674, 20, 12, 7, '#5b6571');
+      for (let x = 70; x < 960; x += 40) if (x < 560 || x > 742) { shape(g, [[x, 124], [x + 34, 118], [x + 40, 126]], '#566270'); shape(g, [[x + 28, 119], [x + 36, 102], [x + 40, 124]], '#3c4752'); disc(g, x + 13, 119, 5, 3, '#a8c4d4'); }
+      for (let x = 120; x < 930; x += 74) box(g, x, 154, 34, 12, '#2b343e');
+      grime(g, rand, 420, 90, 146, 850, 56, '20,26,34', .5); for (const [x, t] of [[70, '#e8ecf0']]) { box(g, x + 10, 158, 8, 26, t); box(g, x + 22, 158, 8, 26, t); }
+      for (let i = 0; i < 130; i++) disc(g, 20 + rand() * 980, 208 + rand() * 8, 8 + rand() * 20, 2 + rand() * 4, 'rgba(240,248,252,.55)');
+      for (let i = 0; i < 40; i++) disc(g, 40 + rand() * 90, 196 + rand() * 16, 6 + rand() * 12, 4 + rand() * 6, 'rgba(250,253,255,.6)');
     }],
-    cutter: [512, 256, g => {
-      shape(g, [[30, 168], [486, 160], [440, 226], [90, 228]], grad(g, 0, 160, 0, 228, '#54606c', '#1a2028'));
-      box(g, 170, 118, 170, 48, '#8c98a4'); box(g, 200, 88, 90, 34, '#76828e');
-      for (const x of [186, 372]) { stroke(g, [[x, 164], [x, 24]], '#2a323c', 6); stroke(g, [[x - 34, 58], [x + 34, 58]], '#2a323c', 3); stroke(g, [[x, 24], [30 + x / 2, 165]], 'rgba(30,38,48,.7)', 2); }
+    destroyer: [512, 192, (g, rand) => {
+      shape(g, [[14, 122], [70, 130], [498, 136], [476, 174], [64, 176]], grad(g, 0, 122, 0, 176, '#939eaa', '#47525e'));
+      box(g, 168, 92, 112, 44, '#8894a1'); box(g, 186, 66, 62, 28, '#7d8996'); box(g, 188, 74, 58, 6, '#222c36'); stroke(g, [[224, 66], [226, 8]], '#4c5660', 5); stroke(g, [[204, 26], [248, 26]], '#4c5660', 3); disc(g, 226, 16, 12, 6, '#5b6571');
+      shape(g, [[296, 80], [330, 78], [336, 136], [292, 136]], '#6c7784'); box(g, 346, 104, 76, 32, '#838f9c');
+      for (const x of [108, 440]) { box(g, x - 14, 112, 36, 20, '#717d8a'); stroke(g, [[x - 10, 118], [x - 46, 110]], '#4c5660', 4); }
+      for (let i = 0; i < 80; i++) disc(g, 20 + rand() * 480, 176 + rand() * 7, 5 + rand() * 13, 2 + rand() * 3, 'rgba(244,250,253,.6)');
+      for (let i = 0; i < 24; i++) disc(g, 20 + rand() * 50, 162 + rand() * 16, 5 + rand() * 10, 3 + rand() * 6, 'rgba(250,253,255,.65)');
+    }],
+    // a landing ship run up on the beach with its doors open
+    lst: [512, 224, (g, rand) => {
+      shape(g, [[20, 92], [60, 96], [470, 104], [500, 110], [482, 196], [60, 206], [30, 190]], grad(g, 0, 92, 0, 206, '#8b98a2', '#5c6975', '#38434d'));
+      shape(g, [[20, 92], [60, 96], [66, 206], [30, 190]], '#6d7a86'); shape(g, [[30, 124], [56, 124], [58, 204], [34, 190]], '#141a20');
+      box(g, 360, 44, 104, 62, '#8a97a2'); box(g, 378, 20, 56, 26, '#7c8994'); for (const y of [56, 78]) for (let x = 370; x < 456; x += 18) box(g, x, y, 9, 8, '#26303a');
+      stroke(g, [[406, 22], [406, 0]], '#4c5660', 4); stroke(g, [[150, 98], [150, 44]], '#4c5660', 4); stroke(g, [[150, 44], [206, 84]], '#4c5660', 3); for (const x of [100, 220, 280]) { box(g, x, 86, 46, 16, '#5b5f3e'); disc(g, x + 10, 102, 5, 5, '#1c1c18'); disc(g, x + 36, 102, 5, 5, '#1c1c18'); }
+      grime(g, rand, 260, 70, 112, 400, 86, '110,66,38', .45);
+    }],
+    cutter: [512, 256, (g, rand) => {
+      shape(g, [[30, 168], [486, 160], [440, 226], [90, 228]], grad(g, 0, 160, 0, 228, '#8796a6', '#485461', '#1a2028'));
+      shape(g, [[126, 166], [150, 166], [172, 227], [146, 228]], '#c2402c');
+      box(g, 170, 118, 170, 48, '#b2bdc8'); box(g, 200, 88, 90, 34, '#a2aeba'); shape(g, [[300, 84], [330, 84], [334, 120], [296, 120]], '#c8a24a');
+      for (const x of [186, 372]) { stroke(g, [[x, 164], [x, 24]], '#39434e', 6); stroke(g, [[x - 34, 58], [x + 34, 58]], '#39434e', 3); stroke(g, [[x, 24], [30 + x / 2, 165]], 'rgba(50,60,72,.8)', 2); }
       for (let x = 100; x < 430; x += 30) { disc(g, x, 190, 9, 9, 'rgba(255,200,110,.25)'); disc(g, x, 190, 4, 4, '#ffd680'); }
-      for (let x = 208; x < 285; x += 18) box(g, x, 96, 9, 10, '#ffdc90');
-      disc(g, 372, 22, 12, 12, 'rgba(255,220,150,.35)'); disc(g, 372, 22, 4, 4, '#ffe9b0');
-      stroke(g, [[60, 232], [250, 228], [470, 232]], 'rgba(220,236,250,.55)', 5);
+      for (let x = 208; x < 285; x += 18) box(g, x, 96, 10, 11, '#ffe2a0'); for (let x = 182; x < 330; x += 22) box(g, x, 132, 9, 10, '#ffcf80');
+      for (const [x, c] of [[372, '#ffe9b0'], [186, '#ffe9b0']]) { disc(g, x, 22, 12, 12, 'rgba(255,220,150,.35)'); disc(g, x, 22, 4, 4, c); }
+      grime(g, rand, 140, 60, 172, 400, 50, '12,18,26', .4); stroke(g, [[60, 232], [250, 228], [470, 232]], 'rgba(220,236,250,.55)', 5);
     }],
     truck: [384, 224, (g, rand) => {
-      disc(g, 196, 206, 170, 10, 'rgba(10,8,4,.5)');
-      shape(g, [[168, 74], [352, 66], [362, 158], [164, 160]], grad(g, 0, 66, 0, 160, '#7a7a52', '#3c3c26'));
-      for (let x = 184; x < 360; x += 34) stroke(g, [[x, 72], [x + 3, 154]], 'rgba(20,18,8,.45)', 3);
-      shape(g, [[40, 160], [42, 116], [86, 106], [104, 66], [162, 68], [166, 160]], grad(g, 0, 66, 0, 160, '#6a6c3e', '#34361e'));
-      shape(g, [[108, 76], [156, 76], [156, 108], [94, 108]], grad(g, 100, 76, 160, 108, '#b8cdd8', '#27333c'));
-      for (let i = 0; i < 260; i++) box(g, 44 + rand() * 312, 122 + rand() * 40, 2 + rand() * 5, 2, `rgba(130,100,66,${rand() * .5})`);
-      for (const x of [88, 258, 322]) { disc(g, x, 170, 34, 34, '#111'); disc(g, x, 170, 15, 15, '#4a4a30'); disc(g, x, 170, 5, 5, '#1a1a10'); }
+      shape(g, [[168, 74], [186, 58], [340, 54], [356, 70], [364, 158], [164, 160]], grad(g, 0, 54, 0, 160, '#9a9a6c', '#6a6a46', '#38382a'));
+      for (let x = 184; x < 360; x += 34) { stroke(g, [[x, 62], [x + 3, 154]], 'rgba(20,18,8,.4)', 3); stroke(g, [[x - 5, 62], [x - 2, 150]], 'rgba(255,255,210,.16)', 4); }
+      shape(g, [[40, 160], [42, 116], [86, 106], [104, 66], [162, 68], [166, 160]], grad(g, 0, 66, 0, 160, '#84865a', '#4c4e30', '#2c2e1c'));
+      shape(g, [[108, 76], [156, 76], [156, 108], [94, 108]], grad(g, 100, 76, 160, 108, '#cfe2ec', '#27333c')); star(g, 132, 134, 14, '#e6e4d2');
+      box(g, 36, 148, 134, 10, '#3a3c26'); disc(g, 46, 128, 6, 8, '#f2ecc8');
+      grime(g, rand, 260, 44, 122, 312, 40, '130,100,66', .5);
+      for (const x of [88, 258, 322]) { disc(g, x, 184, 36, 36, '#111'); disc(g, x, 184, 17, 17, '#55563a'); disc(g, x, 184, 6, 6, '#1a1a10'); g.strokeStyle = 'rgba(150,120,84,.35)'; g.lineWidth = 4; g.beginPath(); g.arc(x, 184, 32, 2.4, 5.4); g.stroke(); }
+    }],
+    jeep: [320, 192, (g, rand) => {
+      stroke(g, [[122, 92], [136, 30]], '#3a3c28', 5); shape(g, [[126, 82], [138, 34], [146, 34], [140, 84]], 'rgba(206,226,236,.5)');
+      shape(g, [[22, 150], [26, 92], [118, 84], [136, 112], [190, 112], [198, 82], [296, 82], [298, 150]], grad(g, 0, 80, 0, 150, '#8a8c5e', '#54563a', '#303222'));
+      for (const x of [160, 216]) { box(g, x, 70, 9, 42, '#4e4a30'); box(g, x - 4, 100, 34, 10, '#4e4a30'); } stroke(g, [[134, 92], [152, 78]], '#22221a', 4);
+      star(g, 74, 116, 15, '#e6e4d2'); disc(g, 28, 106, 6, 8, '#f2ecc8'); disc(g, 300, 112, 9, 26, '#191916'); grime(g, rand, 130, 30, 110, 260, 38, '130,100,66', .5);
+      for (const x of [72, 250]) { disc(g, x, 156, 34, 34, '#121210'); disc(g, x, 156, 15, 15, '#5a5c3e'); disc(g, x, 156, 5, 5, '#1a1a10'); }
+    }],
+    bus: [416, 256, (g, rand) => {
+      shape(g, [[14, 218], [14, 54], [34, 18], [392, 18], [404, 34], [404, 218]], grad(g, 0, 18, 0, 218, '#3f66a8', '#27457c', '#172a50'));
+      for (const y of [44, 128]) { box(g, 10, y + 60, 396, 7, '#ece2c4'); for (let x = 46; x < 380; x += 48) { box(g, x, y, 42, 46, '#171d26'); box(g, x + 2, y + 2, 38, 42, (x / 48 | 0) % 3 ? '#e8c27a' : '#a9814a'); if ((x / 48 | 0) % 2) { disc(g, x + 18, y + 28, 7, 8, '#3a2c20'); box(g, x + 8, y + 35, 20, 9, '#3a2c20'); } box(g, x + 2, y + 2, 38, 12, 'rgba(255,255,255,.22)'); } }
+      box(g, 60, 112, 180, 12, '#d8b45a'); disc(g, 22, 190, 8, 8, '#fff2c0'); for (const x of [90, 318]) { disc(g, x, 224, 30, 30, '#121214'); disc(g, x, 224, 13, 13, '#6c7076'); } grime(g, rand, 120, 16, 190, 380, 28, '40,36,34', .5);
+    }],
+    // somebody hurrying along under an umbrella
+    walker: [96, 192, (g, rand, look) => {
+      const coat = ['#4a4634', '#2e3440', '#5a3c34'][look % 3];
+      for (const [x, y] of [[40, 186], [58, 188]]) { stroke(g, [[48, 126], [x, y - 4]], '#2a2622', 9); disc(g, x - 3, y, 8, 4, '#141210'); }
+      shape(g, [[34, 66], [62, 66], [70, 146], [28, 146]], grad(g, 28, 0, 70, 0, coat, '#17161a')); disc(g, 48, 54, 10, 12, '#b98e70'); disc(g, 48, 46, 13, 6, coat); stroke(g, [[62, 76], [66, 98], [56, 60]], coat, 8);
+      stroke(g, [[56, 78], [56, 18]], '#1a1a1c', 2.5); g.fillStyle = grad(g, 4, 10, 96, 40, '#4c5058', '#16181c'); g.beginPath(); g.moveTo(4, 38); g.quadraticCurveTo(14, 4, 52, 4); g.quadraticCurveTo(90, 6, 94, 40); g.quadraticCurveTo(78, 32, 64, 40); g.quadraticCurveTo(48, 32, 34, 39); g.quadraticCurveTo(18, 31, 4, 38); g.fill();
+    }],
+    soldier: [96, 192, (g, rand, look) => {
+      const fit = ['#6a6844', '#5a5a3c', '#7a7250'][look % 3];
+      for (const x of [39, 57]) { stroke(g, [[48, 110], [x, 170]], fit, 13); box(g, x - 9, 168, 18, 16, '#3a2818'); }
+      shape(g, [[28, 56], [68, 56], [66, 116], [32, 116]], grad(g, 28, 0, 68, 0, '#8c8a60', '#3c3c28')); stroke(g, look % 2 ? [[66, 62], [78, 92], [62, 104]] : [[66, 62], [72, 90], [70, 114]], fit, 10); stroke(g, [[30, 62], [24, 90], [28, 112]], fit, 10); box(g, 31, 108, 36, 7, '#4a3c24');
+      disc(g, 48, 40, 11, 13, '#b08060'); g.fillStyle = '#4a4c30'; g.beginPath(); g.ellipse(48, 34, 17, 15, 0, Math.PI, TAU); g.fill(); box(g, 30, 32, 36, 4, '#3a3c26');
     }],
     dozer: [384, 256, (g, rand) => {
-      disc(g, 190, 232, 170, 12, 'rgba(60,40,10,.45)');
-      shape(g, [[70, 188], [96, 160], [292, 160], [322, 192], [296, 228], [92, 228]], '#22211e');
-      for (let x = 92; x < 300; x += 17) box(g, x, 220, 9, 12, '#4a4840');
-      for (const x of [112, 196, 280]) { disc(g, x, 194, 25, 25, '#3c3a34'); disc(g, x, 194, 9, 9, '#8a8678'); }
-      shape(g, [[92, 158], [100, 108], [230, 104], [236, 158]], grad(g, 0, 104, 0, 160, '#f0c038', '#8a6410'));
-      shape(g, [[232, 158], [236, 62], [306, 64], [306, 158]], grad(g, 232, 62, 310, 160, '#dcae2c', '#7a580e'));
-      box(g, 244, 74, 50, 46, '#26323a'); stroke(g, [[248, 80], [276, 114]], 'rgba(200,230,245,.35)', 7);
-      stroke(g, [[130, 106], [130, 52]], '#2c2a24', 11);
-      shape(g, [[36, 140], [58, 134], [74, 222], [30, 232]], grad(g, 30, 0, 76, 0, '#c9962a', '#6a4a0e'));
-      stroke(g, [[58, 188], [110, 180]], '#3a382e', 11);
-      for (let i = 0; i < 300; i++) box(g, 40 + rand() * 270, 140 + rand() * 80, 2 + rand() * 6, 2, `rgba(120,80,40,${rand() * .55})`);
+      shape(g, [[70, 200], [96, 168], [292, 168], [322, 202], [296, 244], [92, 244]], '#22211e');
+      for (let x = 92; x < 300; x += 17) box(g, x, 236, 9, 12, '#4a4840');
+      for (const x of [112, 154, 196, 238, 280]) { disc(g, x, 208, 22, 22, '#3c3a34'); disc(g, x, 208, 9, 9, '#8a8678'); }
+      shape(g, [[92, 166], [100, 112], [230, 108], [236, 166]], grad(g, 0, 108, 0, 168, '#ffd44e', '#d09a22', '#7c580e')); for (let x = 112; x < 176; x += 12) box(g, x, 124, 6, 30, 'rgba(50,34,8,.6)');
+      shape(g, [[232, 166], [236, 66], [306, 68], [306, 166]], grad(g, 232, 62, 310, 166, '#f0c23a', '#7a580e')); shape(g, [[224, 62], [316, 62], [318, 72], [222, 72]], '#b08420');
+      box(g, 244, 80, 50, 46, '#26323a'); stroke(g, [[248, 86], [276, 120]], 'rgba(210,236,250,.5)', 7); disc(g, 272, 96, 10, 11, '#8a6248'); box(g, 260, 106, 26, 20, '#6b6a48'); disc(g, 272, 88, 11, 5, '#d8d2b0');
+      stroke(g, [[130, 110], [130, 52]], '#2c2a24', 11); stroke(g, [[127, 108], [127, 56]], 'rgba(255,255,255,.2)', 3);
+      shape(g, [[30, 146], [58, 140], [74, 236], [20, 246]], grad(g, 24, 0, 76, 0, '#efe0b0', '#b88a2c', '#6a4a0e')); stroke(g, [[32, 148], [22, 244]], 'rgba(255,255,255,.5)', 3);
+      stroke(g, [[58, 196], [110, 186]], '#3a382e', 11); disc(g, 14, 240, 26, 15, '#a8774a'); disc(g, 6, 234, 15, 10, '#c49564');
+      grime(g, rand, 330, 40, 148, 270, 86, '120,80,40', .55);
+    }],
+    crane: [384, 512, (g, rand) => {
+      shape(g, [[150, 484], [170, 452], [330, 452], [350, 484], [330, 506], [168, 506]], '#22211e'); for (const x of [184, 218, 252, 286, 320]) disc(g, x, 482, 15, 15, '#4c4a42');
+      shape(g, [[186, 452], [190, 370], [330, 366], [340, 452]], grad(g, 0, 366, 0, 452, '#f2c744', '#8c6614')); box(g, 200, 382, 46, 40, '#26323a'); stroke(g, [[206, 388], [226, 414]], 'rgba(210,236,250,.5)', 6);
+      const a = [206, 400], b = [44, 24]; for (const d of [-9, 9]) stroke(g, [[a[0] + d, a[1]], [b[0] + d * .3, b[1]]], '#c9962a', 4);
+      for (let i = 0; i < 22; i++) { const t = i / 22, n = (i + 1) / 22, p = (k, s) => [a[0] + (b[0] - a[0]) * k + s * 9 * (1 - k * .7), a[1] + (b[1] - a[1]) * k]; stroke(g, [p(t, i % 2 ? -1 : 1), p(n, i % 2 ? 1 : -1)], '#a87a1e', 2.4); }
+      stroke(g, [[44, 24], [300, 368]], '#3a382e', 2); stroke(g, [[44, 24], [44, 262]], '#2e2c26', 2.5); box(g, 34, 262, 20, 18, '#3a382e'); stroke(g, [[44, 280], [-6 + 20, 312]], '#2e2c26', 2); stroke(g, [[44, 280], [96, 312]], '#2e2c26', 2);
+      for (let i = 0; i < 4; i++) box(g, 6, 312 + i * 7, 104, 6, i % 2 ? '#a87848' : '#c49260'); grime(g, rand, 90, 180, 380, 160, 70, '110,70,30', .5);
     }],
     // the steel ribs of a hut going up
     ribs: [384, 224, g => {
-      for (let i = 0; i < 6; i++) {
-        const x = 70 + i * 34, y = 214 - i * 7, r = 150 - i * 9;
-        g.strokeStyle = i % 2 ? '#8a5a3a' : '#6a4630'; g.lineWidth = 7 - i * .6;
+      for (let i = 0; i < 7; i++) {
+        const x = 70 + i * 32, y = 216 - i * 6, r = 150 - i * 8;
+        g.strokeStyle = i % 2 ? '#a8714a' : '#7e5438'; g.lineWidth = 8 - i * .7;
         g.beginPath(); g.ellipse(x + 40, y, r * .46, r, 0, Math.PI, TAU); g.stroke();
       }
-      for (const [a, b] of [[30, 214], [110, 64], [178, 64]]) stroke(g, [[a, b], [a + 180, b - 36]], '#7a5034', 4);
+      for (const [a, b] of [[36, 180], [56, 112], [110, 66], [164, 112], [178, 180]]) stroke(g, [[a, b], [a + 192, b - 34]], '#8a5c3c', 4);
     }],
     // a barrage balloon: fat silver body, three fins at the tail, cables under it
     balloon: [256, 192, g => {
-      const skin = grad(g, 60, 28, 150, 140, '#c2c7cf', '#767d88', '#3e434d');
+      const skin = grad(g, 60, 28, 150, 140, '#dfe3e9', '#949ba6', '#484e59');
       for (const x of [62, 112, 164]) stroke(g, [[x, 112], [122, 190]], '#3a3e46', 1.5);
-      shape(g, [[168, 62], [232, 14], [248, 30], [214, 84]], '#666d78');
-      shape(g, [[168, 100], [232, 148], [248, 132], [214, 78]], '#454a54');
-      disc(g, 112, 80, 96, 47, skin);
-      shape(g, [[170, 78], [240, 72], [246, 92], [180, 94]], '#5a606b');
-      stroke(g, [[24, 76], [112, 62], [200, 74]], 'rgba(255,255,255,.35)', 2);
+      shape(g, [[168, 62], [232, 14], [248, 30], [214, 84]], '#808893'); shape(g, [[168, 100], [232, 148], [248, 132], [214, 78]], '#4b515b');
+      disc(g, 112, 80, 96, 47, skin); for (const k of [.35, .7]) { g.strokeStyle = 'rgba(40,46,56,.28)'; g.lineWidth = 2; g.beginPath(); g.ellipse(112, 80, 96 * k, 47, 0, 0, TAU); g.stroke(); }
+      shape(g, [[170, 78], [240, 72], [246, 92], [180, 94]], '#6a717c'); stroke(g, [[30, 68], [112, 50], [196, 66]], 'rgba(255,255,255,.4)', 5);
     }],
-    smoke: [192, 256, (g, rand) => {
-      for (let i = 0; i < 46; i++) {
-        const t = i / 46, x = 56 + t * 90 + (rand() - .5) * 40 * t, y = 240 - t * 210 + (rand() - .5) * 18, r = 9 + t * 34;
-        const f = g.createRadialGradient(x, y, 0, x, y, r);
-        f.addColorStop(0, `rgba(158,158,162,${.3 * (1 - t * .7)})`); f.addColorStop(1, 'rgba(158,158,162,0)');
-        g.fillStyle = f; g.fillRect(x - r, y - r, r * 2, r * 2);
+    smoke: [192, 256, (g, rand, look) => {
+      const tone = ['158,158,162', '236,232,226', '74,70,72'][look % 3];
+      for (let i = 0; i < 64; i++) {
+        const t = i / 64, x = 44 + t * 84 + Math.sin(t * 8 + look) * 13 * Math.sqrt(t) + (rand() - .5) * 40 * t, y = 246 - t * 206 + (rand() - .5) * 20, r = 6 + t * 34;
+        const s = g.createRadialGradient(x - r * .2, y - r * .2, 0, x, y, r);
+        s.addColorStop(0, `rgba(${tone},${[.34, .15, .34][look % 3] * (1 - t * .86)})`); s.addColorStop(1, `rgba(${tone},0)`);
+        g.fillStyle = s; g.fillRect(x - r, y - r, r * 2, r * 2);
       }
     }],
+    // the field control tower, its wind sock on the roof
+    tower: [256, 448, (g, rand) => {
+      for (const [a, b] of [[54, 70], [202, 186]]) stroke(g, [[a, 448], [b, 180]], '#5c4630', 11); for (let y = 440, i = 0; y > 200; y -= 62, i++) { stroke(g, [[56, y], [200, y]], '#6a5238', 6); stroke(g, i % 2 ? [[58, y], [196, y - 62]] : [[198, y], [62, y - 62]], '#4c3a28', 5); }
+      box(g, 30, 172, 196, 14, '#705840'); for (let x = 34; x < 226; x += 21) stroke(g, [[x, 172], [x, 146]], '#8a6e50', 3); stroke(g, [[32, 146], [224, 146]], '#8a6e50', 4);
+      shape(g, [[58, 172], [58, 84], [198, 84], [198, 172]], grad(g, 58, 0, 198, 0, '#c6bd9c', '#6e6a54')); for (let x = 66; x < 196; x += 33) { box(g, x, 98, 27, 36, '#26333c'); box(g, x + 2, 100, 23, 13, 'rgba(190,222,240,.75)'); }
+      for (let x = 0; x < 7; x++) for (let y = 0; y < 2; y++) box(g, 58 + x * 20, 142 + y * 15, 20, 15, (x + y) % 2 ? '#e9e4d2' : '#b0362a'); shape(g, [[46, 86], [72, 56], [184, 56], [210, 86]], '#5a5648');
+      stroke(g, [[128, 56], [128, 6]], '#3c3a34', 4); shape(g, [[130, 8], [196, 22], [196, 32], [130, 34]], '#e07a2c'); box(g, 150, 12, 14, 20, '#f2ece0'); box(g, 176, 18, 10, 14, '#f2ece0'); grime(g, rand, 90, 60, 90, 136, 80, '60,50,30', .4);
+    }],
+    // a pitched-pipe wind sock
+    sock: [128, 192, g => { stroke(g, [[20, 192], [20, 10]], '#d8d8d0', 5); stroke(g, [[20, 192], [20, 130]], '#b0362a', 5); shape(g, [[22, 12], [112, 34], [110, 50], [22, 46]], '#ec7c2a'); for (const [x, a] of [[44, 17], [84, 27]]) shape(g, [[x, a], [x + 18, a + 4], [x + 18, 47], [x, 46]], '#f4eee2'); }],
+    // an outrigger canoe drawn up on the sand
+    canoe: [384, 128, (g, rand) => {
+      stroke(g, [[40, 104], [190, 112], [330, 102]], '#8a6238', 9); for (const x of [126, 252]) stroke(g, [[x, 62], [x + 16, 108]], '#9a7244', 5);
+      g.fillStyle = grad(g, 0, 44, 0, 96, '#c08a50', '#7c4e26', '#3e2410'); g.beginPath(); g.moveTo(8, 34); g.quadraticCurveTo(70, 66, 190, 66); g.quadraticCurveTo(310, 66, 376, 30); g.quadraticCurveTo(330, 96, 190, 98); g.quadraticCurveTo(60, 96, 8, 34); g.fill();
+      stroke(g, [[12, 36], [80, 60], [190, 66], [306, 60], [372, 32]], '#e2b478', 4); for (let x = 60; x < 330; x += 22) star(g, x, 80 - Math.abs(x - 190) * .05, 5, 'rgba(240,226,190,.7)'); grime(g, rand, 80, 60, 70, 260, 20, '30,16,6', .5);
+    }],
+    sailboat: [160, 224, g => { shape(g, [[12, 190], [150, 186], [128, 216], [36, 218]], grad(g, 0, 186, 0, 218, '#f2efe6', '#7c8086')); stroke(g, [[78, 190], [78, 6]], '#6a5036', 4); shape(g, [[74, 12], [74, 180], [16, 180]], grad(g, 16, 0, 74, 0, '#fffdf4', '#d6d0c0')); shape(g, [[83, 24], [83, 176], [140, 176]], '#c8c2b4'); }],
+    campfire: [160, 192, (g, rand) => {
+      for (const [a, b] of [[[20, 176], [130, 158]], [[36, 156], [142, 178]], [[78, 184], [84, 140]]]) { stroke(g, [a, b], '#2a1810', 13); stroke(g, [[a[0], a[1] - 4], [b[0], b[1] - 4]], '#6a3a1c', 4); }
+      for (const [rx, ry, c] of [[40, 82, 'rgba(255,96,22,.55)'], [30, 64, 'rgba(255,150,36,.75)'], [20, 44, 'rgba(255,214,90,.9)'], [10, 26, '#fff6d0']]) { g.fillStyle = c; g.beginPath(); g.moveTo(80 - rx, 160); g.quadraticCurveTo(80 - rx, 160 - ry, 82, 160 - ry * 1.6); g.quadraticCurveTo(80 + rx, 160 - ry, 80 + rx, 160); g.quadraticCurveTo(80, 176, 80 - rx, 160); g.fill(); }
+      for (let i = 0; i < 26; i++) disc(g, 80 + (rand() - .5) * 90, 110 - rand() * 104, 1.6, 1.6, '#ffb450');
+    }],
+    barrel: [96, 128, (g, rand, look) => { const c = [['#b06a3a', '#4c2814'], ['#5c7a52', '#26341f'], ['#4a6c8e', '#1c2c3e']][look % 3]; box(g, 12, 12, 72, 108, grad(g, 12, 0, 84, 0, c[0], c[0], c[1])); disc(g, 48, 120, 36, 7, c[1]); disc(g, 48, 12, 36, 8, c[0]); disc(g, 48, 13, 29, 5, c[1]); for (const y of [44, 84]) { box(g, 10, y, 76, 6, c[1]); box(g, 10, y - 2, 50, 3, 'rgba(255,255,255,.3)'); } grime(g, rand, 50, 14, 20, 66, 94, '50,26,10', .6); }],
+    crate: [128, 112, (g, rand) => { box(g, 6, 8, 116, 100, grad(g, 6, 0, 122, 0, '#b88a54', '#6a4826')); for (let y = 10; y < 106; y += 20) { box(g, 6, y, 116, 2.5, 'rgba(30,16,6,.6)'); grime(g, rand, 16, 8, y, 108, 18, '40,22,8', .35); } for (const x of [6, 108]) box(g, x, 8, 14, 100, '#96683a'); stroke(g, [[20, 102], [108, 14]], '#96683a', 11); }],
+    sandbags: [256, 112, (g, rand) => { for (let r = 0; r < 4; r++) for (let i = 0; i < 6 - (r > 2 ? 1 : 0); i++) { const x = 30 + i * 40 + (r % 2) * 18, y = 98 - r * 23; disc(g, x, y + 3, 24, 13, '#3c3424'); disc(g, x, y, 24, 12.5, grad(g, x - 20, y - 12, x + 20, y + 12, '#d0bf92', '#8f8058', '#584c32')); stroke(g, [[x - 14, y - 2], [x + 12, y + 1]], 'rgba(60,48,26,.35)', 1.4); } }],
+    gull: [96, 48, g => { g.lineWidth = 5; g.strokeStyle = '#f4f6f8'; g.lineCap = 'round'; g.beginPath(); g.moveTo(4, 16); g.quadraticCurveTo(28, 4, 48, 28); g.quadraticCurveTo(68, 4, 92, 18); g.stroke(); disc(g, 48, 28, 10, 5, '#e2e6ea'); stroke(g, [[4, 16], [12, 12]], '#3a4048', 4); stroke(g, [[92, 18], [84, 13]], '#3a4048', 4); }],
+    // a flag flying from a pole; look 1 is at night
+    colors: [192, 384, g => {
+      stroke(g, [[14, 384], [14, 8]], '#d4d6d8', 6); disc(g, 14, 7, 7, 7, '#e2bc52');
+      for (let x = 0; x < 150; x++) { const y = 20 + Math.sin(x / 21) * 7 + x * .05, k = .84 + .22 * Math.cos(x / 21); for (let s = 0; s < 13; s++) box(g, 18 + x, y + s * 6.4, 1.6, 6.6, ink(times(s % 2 ? [244, 240, 230] : [186, 34, 48], k))); if (x < 62) box(g, 18 + x, y, 1.6, 45, ink(times([36, 50, 98], k))); }
+      for (let r = 0; r < 6; r++) for (let c = 0; c < 8; c++) { const x = 4 + c * 7.3; star(g, 18 + x, 24 + r * 7 + Math.sin(x / 21) * 7, 2.5, '#fff'); }
+    }],
+    // a sled and its load
+    sled: [256, 112, (g, rand) => { stroke(g, [[16, 84], [34, 102], [240, 102]], '#8a5c30', 7); for (const x of [56, 120, 184, 228]) stroke(g, [[x, 102], [x, 78]], '#7a5028', 5); box(g, 44, 72, 196, 8, '#a87240'); disc(g, 100, 54, 48, 24, '#6a6a48'); disc(g, 176, 52, 44, 26, '#8a7c58'); for (const x of [78, 124, 160, 200]) stroke(g, [[x, 32], [x + 3, 76]], '#d8cba0', 3); disc(g, 96, 38, 34, 6, 'rgba(244,250,255,.8)'); disc(g, 176, 32, 30, 6, 'rgba(244,250,255,.8)'); }],
   };
-  // A sprite and ever smaller copies of it, so that a far-off one stays clean.
+  // A thing's picture and ever smaller copies of it, so that a far-off one stays clean. Colour is kept multiplied by cover.
   function sprite(kind, look) {
     const key = kind + look;
     if (!sprites.has(key)) {
-      const [w, h, draw] = DRAW[kind], levels = [];
-      let c = canvas(w, h);
-      draw(c.getContext('2d'), seeded(1009 + look * 331));
+      const [w, h, draw] = DRAW[kind], levels = [], K = Q >= 1.5 ? 1.5 : Q >= 1 ? 1 : .5;
+      let c = canvas(Math.round(w * K), Math.round(h * K));
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.scale(K, K); draw(g, seeded(1009 + look * 331), look);
       for (;;) {
-        levels.push(c.getContext('2d').getImageData(0, 0, c.width, c.height));
+        const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        for (let i = 0; i < d.length; i += 4) { const a = d[i + 3] / 255; d[i] *= a; d[i + 1] *= a; d[i + 2] *= a; }
+        levels.push({ d, w: c.width, h: c.height });
         if (c.height < 12 || c.width < 6) break;
-        const half = canvas(c.width >> 1, c.height >> 1);
-        half.getContext('2d').drawImage(c, 0, 0, half.width, half.height);
+        const half = canvas(c.width >> 1, c.height >> 1), hg = half.getContext('2d', { willReadFrequently: true });
+        hg.imageSmoothingEnabled = true; hg.drawImage(c, 0, 0, half.width, half.height);
         c = half;
       }
       sprites.set(key, levels);
@@ -464,373 +852,629 @@ const scenery = (() => {
     return sprites.get(key);
   }
 
-  // Many of one kind of thing, scattered over a patch of ground.
-  function scatter(seed, n, x0, x1, z0, z1, kind, h0, h1, where) {
-    const rand = seeded(seed), out = [];
+  // Can anything h tall at this spot be seen from the door or a window?
+  const seen = (x, z, h) => { const p = MID + x / z * F, pad = h * F / z; return Object.values(spans).some(([a, b]) => p > a - pad && p < b + pad); };
+  // Many of one kind of thing, scattered over a patch of ground, and just as thickly over the country on round the room.
+  function scatter(seed, n, x0, x1, z0, z1, kind, h0, h1, where, looks = 3) {
+    const rand = seeded(seed * 7919 + 13), out = [];
+    if (x0 < 0 && x1 > 0) { const a = Math.min(x0, (spans.window[0] - MID) / F * z1), b = Math.max(x1, (spans.window[1] - MID) / F * z1); n = Math.round(n * (b - a) / (x1 - x0)); x0 = a; x1 = b; }
     for (let i = 0, tries = 0; i < n && tries < n * 8; tries++) {
       const z = z0 + (z1 - z0) * rand() ** 1.4, x = (x0 + rand() * (x1 - x0)), h = h0 + rand() * (h1 - h0);
-      const look = Math.floor(rand() * 3), flip = rand() < .5;
+      const look = Array.isArray(looks) ? looks[Math.floor(rand() * looks.length)] : Math.floor(rand() * looks), flip = rand() < .5, shade = .86 + rand() * .24;
       if (where && !where(x, z)) continue;
-      out.push({ kind, x, z, h, look, flip });
+      if (seen(x, z, h)) out.push({ kind, x, z, h, look, flip, shade });
       i++;
     }
     return out;
   }
+  // The same, but over what can be seen: as thick on the ground near by as far off, and nothing wasted out of view.
+  function strew(seed, n, z0, z1, kind, h0, h1, where, looks = 3) {
+    const rand = seeded(seed * 6151 + 29), out = [];
+    for (const [[a, b], from, share] of [[spans.door, Math.min(z0, 7.5), .72], [spans.window, Math.max(z0, 25), .34]]) if (z1 > from * 1.15) for (let i = 0, tries = 0, most = n * share; i < most && tries < most * 6; tries++) {
+      const z = from * (z1 / from) ** rand(), x = at(a - 30 + rand() * (b - a + 60), z), h = h0 + rand() * (h1 - h0);
+      const look = Array.isArray(looks) ? looks[Math.floor(rand() * looks.length)] : Math.floor(rand() * looks), shade = .82 + rand() * .3;
+      if (where && !where(x, z)) continue;
+      out.push({ kind, x, z, h, look, shade }); i++;
+    }
+    return out;
+  }
+  const bar = (a, b, w, color, more) => ({ a: [...a], b: [...b], w, color, ...more });
+  // A fence along a line of [x, z] points: posts, and rails from one to the next.
+  function fence(points, { every = 2.6, high = 1.25, rails = [.5, .95], color = [132, 108, 82], w = .15, rail = .1, rough = .1, cap } = {}) {
+    const rand = seeded(Math.round(Math.abs(points[0][0] * 131 + points[0][1] * 17)) + 7), posts = [], out = [];
+    points.forEach(([x, z], i) => {
+      if (!i) return posts.push([x, z]);
+      const [a, b] = points[i - 1], n = Math.max(1, Math.round(Math.hypot(x - a, z - b) / every));
+      for (let k = 1; k <= n; k++) posts.push([a + (x - a) * k / n, b + (z - b) * k / n]);
+    });
+    posts.forEach(([x, z], i) => {
+      const tone = times(color, .86 + rand() * .28), lean = (rand() - .5) * rough;
+      out.push(bar([x, -.1, z], [x + lean, high * (1 + (rand() - .5) * rough), z], w, tone));
+      if (cap) out.push(bar([x + lean - w * .4, high, z - .05], [x + lean + w * .4, high, z - .05], w * 1.5, cap));
+      if (i) for (const r of rails) {
+        const [a, b] = posts[i - 1], s = (rand() - .5) * rough;
+        out.push(bar([a, high * r + s, b - .08], [x, high * r - s, z - .08], rail, tone));
+        if (cap) out.push(bar([a, high * r + s + rail * .6, b - .1], [x, high * r - s + rail * .6, z - .1], rail * .8, cap));
+      }
+    });
+    return out;
+  }
+  // Poles with their cross-arms, and the wires hanging between them.
+  function poles(points, high = 8, color = [92, 74, 56], wire = [40, 38, 38]) {
+    const out = [], arm = 1.1;
+    points.forEach(([x, z], i) => {
+      out.push(bar([x, 0, z], [x, high, z], .26, color, { w2: .18 }), bar([x - arm, high - .6, z - .05], [x + arm, high - .6, z - .05], .13, color));
+      if (i) for (const o of [-arm, arm]) {
+        const [a, b] = points[i - 1];
+        for (let k = 0; k < 6; k++) { const s = k / 6, e = (k + 1) / 6, sag = t => high - .5 - 4 * .7 * t * (1 - t); out.push(bar([a + (x - a) * s + o, sag(s), b + (z - b) * s], [a + (x - a) * e + o, sag(e), b + (z - b) * e], .035, wire, { much: .8 })); }
+      }
+    });
+    return out;
+  }
+  const lamp = (x, z, high, color = [255, 190, 104], r = 2.6, more) => ({ kind: 'light', x, z, h: 1, y: high, r, color, ...more });
+  // at(p, z) is how far across the country lies a spot seen p across the picture, z away.
+  const at = (p, z) => ((p - MID) / F) * z;
   // Hills that start flat by the building and rise with distance.
   const rolling = (scale, tall, from = 40, to = 300, seed = 0) => (x, z) => (fbm(x * scale + seed, z * scale, 5) - .5) * tall * smooth(from, to, z);
   const peak = (x, z, px, pz, high, wide) => high * Math.exp(-(((x - px) ** 2 + (z - pz) ** 2) / (wide * wide)));
   const house = (x, z, w, d, h, rise, roof, color, roofColor, more) => ({ x, z, w, d, h, rise, roof, color, roofColor, style: 'plaster', door: true, ...more });
   const chimney = s => ({ x: s.x + s.w * .24, z: s.z + s.d / 2 - .6, w: 1.1, d: 1.1, h: s.h + s.rise + .5, color: [140, 84, 66], style: 'brick', glass: false, base: s.base });
+  const wall = (x0, x1, z, high = 1.1, color = [168, 156, 136], more) => ({ x: (x0 + x1) / 2, z, w: x1 - x0, d: .7, h: high, style: 'stone', color, glass: false, rough: .35, ...more });
+  const between = (v, a, b) => v > a && v < b;
 
   // ---------- the twelve views ----------
+  // Each is laid out for what shows from the table. The door sees from 304 to 721 across, with the skyline near
+  // the top, so the ground between here and there has to carry the view. The windows see the same country further
+  // round, as OPENINGS says: to the left for the rooms with their door on the right, to the right for the others.
   const VIEWS = {
-    // Toccoa, Georgia: summer farmland with Currahee mountain behind it
+    // Toccoa, Georgia: a farm lane, the river, patchwork fields, and Currahee mountain behind them
     fields() {
-      const rolls = rolling(.006, 44, 50, 420, 2.3);
-      const height = (x, z) => rolls(x, z) + (peak(x, z, -430, 2300, 330, 420) + peak(x, z, 800, 3200, 190, 600)) * (.8 + .4 * fbm(x * .008, z * .008, 4));
-      const plot = (x, z) => [Math.floor((x + noise(z * .02, 4) * 30) / 62), Math.floor((z + noise(x * .02, 9) * 40) / 90)];
+      const rolls = rolling(.0062, 62, 150, 620, 2.3), bank = x => 265 + Math.sin(x * .016 + 1) * 42 + x * .12;
+      const height = (x, z) => {
+        const land = (fbm(x * .03, z * .03, 3) - .5) * 1.6 - 11 * smooth(46, 190, z) + 15 * smooth(330, 900, z) + rolls(x, z) + (peak(x, z, -215, 2300, 300, 430) + peak(x, z, 560, 3100, 210, 620) + peak(x, z, -1010, 2400, 270, 400) + peak(x, z, -2150, 2700, 230, 560)) * (.78 + .44 * fbm(x * .008, z * .008, 4));
+        return z > 150 && z < 460 ? mix([-15.5, 0, 0], [land, 0, 0], smooth(9, 44, Math.abs(z - bank(x))))[0] : land;
+      };
+      const lane = z => -3.4 + 9.4 * smooth(18, 92, z) + Math.sin(z * .075) * 1.5;
+      const plot = (x, z) => [Math.floor((x + noise(z * .02, 4) * 30) / 74), Math.floor((z + noise(x * .02, 9) * 40) / 105)];
+      const hedge = (x, z) => { const a = plot(x, z), b = plot(x + 6, z + 8); return z > 330 && (a[0] !== b[0] || a[1] !== b[1]); };
+      const house_ = house(9, 98, 11, 9, 5.2, 3.6, 'ridge', [236, 230, 214], [126, 56, 42], { shutters: [64, 92, 70], boxes: true });
       return {
-        eye: 11, height, shadows: 5, light: [-.55, .62, -.45], ambient: [.56, .62, .72], sunlight: [.82, .74, .56], tint: [1, .98, .92],
-        sky: [[76, 128, 202], [134, 178, 224], [210, 224, 232]], haze: [166, 190, 214], fog: 2100, far: 4600,
-        clouds: { scale: 1, seed: 4, from: .54, toward: -1, lit: [255, 251, 242], dark: [152, 168, 192] },
+        eye: 7, height, sea: -12.4, shadows: 5, drift: .5, blades: true, light: [-.72, .52, -.2], ambient: [.5, .57, .68], sunlight: [1, .88, .62], tint: [1.02, 1, .92],
+        sky: [[62, 118, 198], [126, 176, 226], [214, 228, 234]], haze: [172, 196, 218], fog: 2000, far: 4600, mist: { much: .3, top: 6, low: -12, depth: 420 },
+        clouds: { scale: 1, seed: 4, from: .6, much: .6, toward: -1, lit: [255, 253, 248], dark: [176, 190, 210] },
+        cumulus: { lit: [255, 253, 246], dark: [150, 168, 196] }, heaps: [[.045, .05, 70, .62, 3], [.085, .1, 130, .6, 11], [.17, .17, 230, .58, 23]],
+        water: () => [44, 82, 96], chop: .6, doorHeight: 0, stand: 1.6,
         ground(x, z, h) {
-          if (h > 70) return times(mix([36, 58, 28], [84, 108, 48], smooth(.35, .65, fbm(x * .03, z * .02, 4))), .8 + .45 * noise(x * .16, z * .1));
+          if (h > 62) return times(mix([30, 54, 28], [92, 116, 50], smooth(.35, .65, fbm(x * .03, z * .02, 4))), .72 + .6 * noise(x * .12, z * .07));
+          const off = Math.abs(x - lane(z));
+          if (z < 118) { // the meadow, the lane and its two worn tracks
+            let c = mix(mix([66, 104, 32], [126, 148, 54], fbm(x * .11, z * .09, 4)), [172, 164, 84], smooth(.52, .7, fbm(x * .06 + 8, z * .05, 3)) * .6);
+            const edge = off + (noise(x * 1.1, z * .8) - .5) * 1.1;
+            if (edge < 2.1) c = mix(c, mix([176, 134, 92], [146, 104, 70], noise(x * 2, z * .7)), smooth(2.1, 1.5, edge) * (Math.abs(off - .2) < .5 + .3 * noise(x * .5, z * .5) ? .55 : 1) * (1 - .25 * noise(x * 4, z * 4)));
+            return c;
+          }
           const [i, j] = plot(x, z), pick = noise(i * 7.31, j * 3.17);
-          let c = pick < .3 ? [92, 124, 44] : pick < .52 ? [124, 138, 56] : pick < .72 ? [184, 158, 82] : pick < .86 ? [70, 102, 36] : [134, 104, 66];
-          if (pick > .5 && Math.sin(x * 2.1 + noise(z * .1, i) * 3) > .6) c = times(c, .86); // furrows
-          const edge = plot(x + 1.3, z + 1.8);
-          c = mix(c, [150, 140, 80], fbm(x * .2, z * .2, 3) * .35);
-          c = mix(c, [80, 112, 40], smooth(.45, .65, fbm(x * .04 + 5, z * .05, 4)) * .5);
-          return edge[0] !== i || edge[1] !== j ? mix(c, [52, 70, 28], .35 + .6 * noise(x * .9, z * .9)) : c;
+          let c = pick < .28 ? [88, 126, 44] : pick < .46 ? [128, 146, 58] : pick < .66 ? [206, 176, 90] : pick < .82 ? [64, 102, 38] : [150, 108, 70];
+          if (pick > .4) c = times(c, .9 + .16 * Math.sin((pick > .66 ? x : x * .5 + z) * 1.3));
+          const w = Math.abs(z - bank(x));
+          if (z < 470 && w < 30) c = mix([92, 112, 50], c, smooth(10, 30, w));
+          return times(mix(c, [150, 146, 84], fbm(x * .05, z * .05, 3) * .3), .86 + .24 * noise(x * .3, z * .2));
         },
-        builds: [house(-21, 112, 13, 10, 5.4, 3.6, 'ridge', [226, 220, 204], [118, 52, 40], { style: 'plaster' }),
-          house(27, 150, 12, 16, 6.5, 4.4, 'gable', [148, 50, 38], [72, 70, 76], { style: 'metal', glass: false })],
+        builds: [house(at(-300, 108), 108, 12, 9, 5.4, 3.6, 'ridge', [232, 222, 200], [92, 88, 96], { shutters: [120, 52, 44] }), house(at(-170, 124), 124, 13, 16, 6.6, 5, 'gable', [158, 50, 38], [96, 90, 96], { style: 'planks', glass: false }),
+          ...[[70, 0], [112, 24], [196, 10], [228, 40]].map(([p, d], i) => house(at(p, 430 + d), 430 + d, 13, 10, 6, 4, i % 2 ? 'ridge' : 'gable', [[236, 232, 222], [214, 198, 170]][i % 2], [[130, 60, 46], [92, 92, 102]][i % 2])), house(at(150, 436), 436, 7, 7, 15, 13, 'spire', [244, 242, 236], [96, 100, 112]), house_, chimney(house_), house(23, 128, 12, 15, 6.4, 4.8, 'gable', [164, 52, 38], [88, 84, 90], { style: 'planks', glass: false }), { x: 32.5, z: 130, w: 4.6, d: 4.6, h: 13, rise: 2.4, roof: 'spire', color: [176, 180, 182], roofColor: [150, 156, 160], style: 'metal' }],
         things: () => [
-          ...scatter(3, 420, -700, 700, 130, 1400, 'tree', 6, 12, (x, z) => noise(x * .011 + 8, z * .009) > .57),
-          ...scatter(4, 260, -420, 420, 90, 600, 'bush', 1, 2.4, (x, z) => { const a = plot(x, z), b = plot(x + 5, z + 6); return a[0] !== b[0] || a[1] !== b[1]; }),
-          ...scatter(5, 420, -40, 40, 14, 70, 'tuft', .4, .9),
-          { kind: 'tree', x: -38, z: 92, h: 15, look: 1 }, { kind: 'tree', x: -10, z: 126, h: 11, look: 2 }, { kind: 'tree', x: 44, z: 124, h: 14 },
+          { kind: 'tree', x: at(214, 36), z: 36, h: 13.5, look: 0 }, { kind: 'tree', x: at(806, 47), z: 47, h: 15, look: 2 }, { kind: 'tree', x: -7.5, z: 104, h: 10.5, look: 1 }, { kind: 'tree', x: 17, z: 90, h: 8, look: 3 }, { kind: 'tree', x: 41, z: 122, h: 13 }, { kind: 'tree', x: -20, z: 120, h: 12, look: 2 },
+          { kind: 'windpump', x: at(470, 112), z: 112, h: 14.5 },
+          { kind: 'tree', x: at(-430, 46), z: 46, h: 13, look: 1 }, { kind: 'tree', x: at(-60, 58), z: 58, h: 13.5, look: 2 }, { kind: 'tree', x: at(-236, 118), z: 118, h: 11, look: 3 }, { kind: 'tree', x: at(40, 92), z: 92, h: 13 },
+          fence([[at(-470, 44), 44], [at(-330, 41), 41], [at(-180, 42), 42], [at(-20, 46), 46]], { w: .2 }), ...[[-360, 62, 1], [-290, 70, 0], [-130, 60, 2], [-90, 76, 0]].map(([p, z, look], i) => ({ kind: 'cow', x: at(p, z), z, h: 1.9, look, flip: i % 2 > 0 })), ...[[-400, 84], [-340, 92], [-205, 80], [-60, 90]].map(([p, z]) => ({ kind: 'haystack', x: at(p, z), z, h: 2.8 })),
+          fence([[-15, 40], [-9.5, 34], [-5.6, 30]], { w: .2 }), fence([[-.6, 30], [5, 33], [13, 40], [24, 52]], { w: .2 }), fence([[-5.6, 30], [-5, 44], [-3, 60], [0, 78]], {}),
+          ...[[-13, 62, 0], [-17, 70, 1], [-10.5, 76, 2], [14, 62, 2], [18, 68, 0]].map(([x, z, look], i) => ({ kind: 'cow', x, z, h: 1.9, look, flip: i % 2 > 0 })),
+          ...[[-26, 88], [-18, 96], [-31, 104], [9, 74]].map(([x, z]) => ({ kind: 'haystack', x, z, h: 2.7 })),
+          { kind: 'truck', x: 1, z: 84, h: 2.7, flip: true },
+          scatter(4, 150, -420, 420, 205, 330, 'tree', 5, 10, (x, z) => between(Math.abs(z - bank(x)), 20, 40), 4),
+          scatter(3, 420, -700, 700, 340, 1500, 'tree', 7, 13, (x, z) => noise(x * .011 + 8, z * .009) > .6 || hedge(x, z), 4),
+          scatter(6, 260, -520, 520, 335, 1000, 'bush', 2, 4, hedge),
+          strew(7, 1500, 12, 74, 'grass', .35, .85, (x, z) => Math.abs(x - lane(z)) > 1.9, [0, 0, 1, 1, 2]),
+          strew(8, 300, 12, 50, 'flowers', .5, .8, (x, z) => Math.abs(x - lane(z)) > 2.2 && noise(x * .24, z * .17) > .5, [0, 0, 3, 2]),
+          ...[[-4.9, 15.5], [-5.6, 17], [.4, 21]].map(([x, z], i) => ({ kind: 'rock', x, z, h: .5 + i * .1, look: i })),
+          // a practice jump on the far side of the valley
+          ...[[352, 372, 900], [452, 361, 980], [560, 352, 1060]].map(([p, r, z]) => ({ kind: 'dakota', x: at(p, z * .6), z: z * .6, h: 9, y: 7 + (HOR - r) / F * z * .6 })),
+          ...Array.from({ length: 26 }, (_, i) => { const z = 520 + (i * 37) % 260, p = 300 + (i * 97) % 380, r = 376 + (i * 53) % 62; return { kind: 'chute', x: at(p, z), z, h: 10.5, y: 7 + (HOR - r) / F * z }; }),
         ],
       };
     },
-    // Ramitelli, Italy: a dirt and matting airstrip with red-tailed fighters
+    // Ramitelli, Italy: red-tailed fighters along a steel-mat strip, the Apennines beyond
     airfield() {
-      const far = rolling(.0016, 190, 500, 1600, 8);
+      const hills = rolling(.0019, 330, 620, 2100, 8), line = z => 7 + z * .028;
+      const height = (x, z) => Math.max(0, hills(x, z) * 1.15 + 60 * smooth(1500, 3000, z)) + (z > 210 ? (fbm(x * .01, z * .01, 3) - .4) * 12 * smooth(210, 420, z) : 0);
+      const onStrip = (x, z) => Math.abs(x - line(z)) < 9.5;
       return {
-        eye: 10, height: (x, z) => Math.max(-2, far(x, z) * 1.2), shadows: 7, light: [.5, .66, -.5], ambient: [.58, .62, .7], sunlight: [.84, .74, .56], tint: [1, .97, .92],
-        sky: [[70, 126, 204], [136, 180, 226], [222, 224, 216]], haze: [180, 192, 208], fog: 1900, far: 4200,
-        clouds: { scale: .8, seed: 11, from: .6, toward: 1, lit: [255, 250, 240], dark: [166, 176, 194] },
+        eye: 7, height, shadows: 7, drift: .45, blades: true, light: [-.74, .46, -.22], ambient: [.52, .57, .68], sunlight: [1.02, .88, .62], tint: [1.02, .99, .92],
+        sky: [[56, 114, 200], [128, 176, 226], [228, 228, 218]], haze: [176, 192, 216], fog: 2300, far: 4400, mist: { much: .35, top: 40, low: 0, depth: 900 },
+        clouds: { scale: .8, seed: 11, from: .62, much: .6, toward: 1, lit: [255, 252, 244], dark: [184, 192, 208] },
+        cumulus: { lit: [255, 252, 242], dark: [158, 172, 198] }, heaps: [[.1, .05, 80, .55, 5], [.13, .1, 150, .56, 31], [.2, .16, 250, .5, 47]],
         ground(x, z, h) {
-          if (h > 14) return mix([96, 104, 58], [138, 122, 74], fbm(x * .02, z * .02, 4));
-          if (z > 58 && z < 92) { // the strip: pierced steel matting
-            let c = mix([128, 122, 108], [150, 142, 122], noise(Math.floor(x / 3) * 3.3, Math.floor(z / 1.5) * 1.7));
-            if (Math.abs(x / 3 - Math.round(x / 3)) < .03 || Math.abs(z / 1.5 - Math.round(z / 1.5)) < .06) c = times(c, .74);
-            return mix(c, [120, 96, 64], smooth(.5, .72, fbm(x * .08, z * .11, 4)));
+          if (h > 30) return mix(mix([74, 92, 52], [142, 130, 84], fbm(x * .011, z * .011, 4)), [150, 146, 140], smooth(150, 330, h) * .7);
+          if (z > 250) { const i = Math.floor((x + z * .2) / 60), j = Math.floor((z + noise(x * .01, 3) * 60) / 110), p = noise(i * 5.1, j * 7.7); return times(p < .35 ? [126, 136, 62] : p < .6 ? [206, 176, 104] : p < .8 ? [92, 112, 50] : [164, 124, 82], .88 + .24 * noise(x * .12, z * .08)); }
+          const worn = mix(mix([120, 126, 62], [190, 164, 100], smooth(.38, .62, fbm(x * .06, z * .05, 4))), [158, 122, 82], smooth(.55, .7, fbm(x * .16 + 9, z * .1, 3)));
+          if (onStrip(x, z)) { // pierced steel matting, in long planks
+            const a = (x - line(z)) / 1.9, b = z / 3.2 + Math.floor(a) * .5, fa = a - Math.floor(a), fb = b - Math.floor(b);
+            let c = mix([142, 136, 124], [168, 160, 142], noise(Math.floor(a) * 3.3, Math.floor(b) * 1.7));
+            if (z < 90 && (fa < .05 || fb < .025)) c = times(c, .6);
+            else if (z < 60 && Math.hypot((fa * 3) % 1 - .5, ((fb * 8) % 1 - .5) * .8) < .2) c = times(c, .7);
+            c = mix(c, [58, 54, 52], smooth(1.1, .2, Math.abs(Math.abs(x - line(z)) - 2.6)) * .4 * noise(3, z * .05)); // rubber
+            return mix(c, [150, 118, 80], smooth(.5, .7, fbm(x * .1, z * .09, 4)) * .8);
           }
-          return mix(mix([124, 124, 62], [172, 146, 90], smooth(.4, .62, fbm(x * .05, z * .05, 4))), [142, 112, 74], smooth(.56, .7, fbm(x * .16 + 9, z * .1, 3)));
+          const way = Math.abs(x - line(z) + 15); // the taxi track beside it
+          return way < 3.4 ? mix([178, 144, 102], worn, smooth(2, 3.4, way + noise(x, z) * .8)) : worn;
         },
         builds: [
-          ...[[-34, 118], [-18, 124], [34, 132], [52, 128]].map(([x, z]) => ({ x, z, w: 11, d: 20, h: 5.2, roof: 'arch', color: [150, 156, 150], style: 'metal' })),
-          house(5, 150, 15, 8, 4.6, 2.8, 'ridge', [200, 172, 130], [134, 70, 46], { style: 'stone', shutters: [74, 92, 66] }),
+          ...[[30, 104], [44, 120], [32, 150], [47, 168], [at(900, 150), 150], [at(985, 176), 176], [at(1130, 120), 120], [at(1430, 132), 132]].map(([x, z]) => ({ x, z, w: 11, d: 22, h: 5.4, roof: 'arch', color: [158, 164, 156], style: 'metal' })),
+          house(-36, 156, 15, 9, 5, 3, 'ridge', [214, 184, 140], [156, 78, 50], { style: 'stone', shutters: [74, 92, 66], ivy: true }),
+          ...[[-27, 92], [-34, 104], [at(1215, 96), 96], [at(1290, 104), 104], [at(1365, 98), 98]].map(([x, z]) => ({ x, z, w: 6, d: 7, h: 1.5, rise: 2.4, roof: 'gable', color: [138, 130, 90], roofColor: [122, 116, 78], style: 'canvas' })),
         ],
         things: () => [
-          { kind: 'fighter', x: -11, z: 50, h: 4.4 }, { kind: 'fighter', x: 14, z: 72, h: 4.4, flip: true }, { kind: 'fighter', x: -30, z: 96, h: 4.4 },
-          { kind: 'jet', x: 0, z: 9999, h: 0 }, { kind: 'truck', x: 22, z: 100, h: 3.6, flip: true },
-          ...scatter(12, 240, -600, 600, 170, 900, 'tree', 5, 9, (x, z) => noise(x * .012, z * .012 + 3) > .6),
-          ...scatter(13, 380, -34, 34, 14, 56, 'tuft', .3, .7),
+          { kind: 'fighter', x: at(600, 45), z: 45, h: 4.2 }, { kind: 'fighter', x: -8.6, z: 58, h: 4.2 },
+          ...[76, 96, 120, 148, 182].map(z => ({ kind: 'fighter', x: line(z) - 21, z, h: 4.2 })), { kind: 'fighter', x: line(205) + 1, z: 205, h: 4.2, flip: true },
+          ...[[1150, 60, false], [1318, 70, true], [1450, 84, false]].map(([p, z, flip]) => ({ kind: 'fighter', x: at(p, z), z, h: 4.2, flip })), { kind: 'truck', x: at(1236, 52), z: 52, h: 3 }, ...[[1186, 57, 0], [1196, 58, 2], [1352, 66, 1], [1280, 78, 0]].map(([p, z, look]) => ({ kind: 'soldier', x: at(p, z), z, h: 1.85, look })), { kind: 'olive', x: at(1080, 66), z: 66, h: 9 }, { kind: 'olive', x: at(1462, 60), z: 60, h: 9, look: 1 }, { kind: 'colors', x: at(1400, 74), z: 74, h: 12 },
+          ...[860, 884, 946, 1010].map((p, i) => ({ kind: 'cypress', x: at(p, 200), z: 200, h: 15 + i % 2 * 3, look: i % 3 })), { kind: 'tower', x: 24, z: 92, h: 12 }, { kind: 'sock', x: -3.6, z: 70, h: 6 }, { kind: 'truck', x: 18, z: 66, h: 3, flip: true }, { kind: 'jeep', x: -2.2, z: 33, h: 1.8 },
+          ...[[4.4, 41, 0], [6.6, 42, 1], [-1, 54, 2], [-4.4, 34, 1], [17, 62, 0]].map(([x, z, look]) => ({ kind: 'soldier', x, z, h: 1.85, look })),
+          ...[[-7.2, 27, 0], [-6.3, 27.6, 1], [-6.9, 25.6, 1], [11, 29, 0], [12, 29.6, 1]].map(([x, z, look]) => ({ kind: 'barrel', x, z, h: 1.15, look })), { kind: 'crate', x: -8.4, z: 29, h: 1.2 }, { kind: 'crate', x: 13.4, z: 30, h: 1.3 },
+          { kind: 'olive', x: at(200, 38), z: 38, h: 9 }, { kind: 'olive', x: at(838, 52), z: 52, h: 10, look: 1 },
+          poles([[-22, 62], [-25, 88], [-28, 118], [-31, 155], [-34, 200]], 8),
+          scatter(12, 300, -600, 600, 235, 1100, 'olive', 5, 8, (x, z) => noise(x * .012, z * .012 + 3) > .56), scatter(14, 70, -400, 400, 240, 900, 'cypress', 9, 14, (x, z) => noise(x * .02, z * .02) > .66),
+          strew(13, 1150, 12, 80, 'grass', .28, .7, (x, z) => !onStrip(x, z) && Math.abs(x - line(z) + 15) > 3.2, [1, 2, 2, 0]), strew(15, 130, 13, 44, 'flowers', .4, .65, (x, z) => !onStrip(x, z) && noise(x * .2, z * .2) > .52, [1, 3, 0]),
+          // two coming home
+          { kind: 'jet', x: 0, z: 99999, h: 0 }, ...[[470, 352, 420], [548, 372, 520]].map(([p, r, z]) => ({ kind: 'fighter', x: at(p, z), z, h: 7, y: 7 + (HOR - r) / F * z })),
         ],
       };
     },
-    // a French village in the evening, the church beyond the roofs
+    // a French village in the evening, the street going up to the church
     village() {
-      const rolls = rolling(.005, 60, 180, 700, 14);
-      const stone = (x, z, w, h, rise, roof, color, tile, lit) => { const s = house(x, z, w, 9, h, rise, roof, color, tile, { style: 'stone', lit, shutters: w % 2 ? [76, 104, 112] : [96, 70, 52], base: rolls(x, z + 4.5) }); return [s, chimney(s)]; };
+      const rolls = rolling(.005, 80, 320, 900, 14), road = z => Math.sin(z * .021) * 5.5 - 1.5, rise = z => 7.5 * smooth(70, 210, z);
+      const height = (x, z) => rise(z) + rolls(x, z) + 46 * smooth(500, 1500, z) * fbm(x * .0016 + 4, z * .0012, 3);
+      const stone = (x, z, w, h, up, roof, color, tile, lit, more) => { const s = house(x, z, w, 9, h, up, roof, color, tile, { style: 'stone', lit, shutters: w % 2 ? [76, 108, 118] : [110, 74, 54], base: rise(z + 4) - .3, ...more }); return [s, chimney(s)]; };
       return {
-        eye: 8, height: rolls, shadows: 4, light: [-.8, .34, -.4], ambient: [.52, .52, .64], sunlight: [1.02, .72, .44], tint: [1.02, .9, .78],
-        sky: [[86, 108, 170], [178, 158, 182], [250, 196, 138]], haze: [200, 168, 162], fog: 1100, far: 3600,
-        sun: [190, 360, [255, 206, 130], .85, 15],
-        clouds: { scale: 1.1, seed: 21, from: .55, toward: -1.5, lit: [255, 200, 150], dark: [118, 102, 140] },
-        ground(x, z, h) {
-          const off = Math.abs(x + Math.sin(z * .03) * 5);
-          if (z < 100 && off >= 4.6 && off < 6.4) return mix([150, 124, 92], [102, 104, 54], smooth(4.6, 6.4, off + (noise(x * .9, z * .7) - .5) * 2)); // the worn verge
-          if (z < 100 && off < 4.6) { // the cobbled street
-            const c = times([138, 120, 104], .72 + .5 * noise(Math.floor(x * 2.2) * 1.7, Math.floor(z * 2 + (Math.floor(x * 2.2) % 2) * .5) * 2.3));
-            return (x * 2.2) % 1 < .1 ? times(c, .7) : c;
+        eye: 6.5, height, shadows: 4, blades: true, light: [-.84, .34, -.2], ambient: [.56, .52, .64], sunlight: [1.3, .86, .48], tint: [1.04, .9, .76],
+        sky: [[72, 92, 158], [188, 150, 172], [255, 204, 142]], haze: [214, 176, 166], sunhaze: [255, 206, 146], fog: 900, far: 3600, mist: { much: .4, top: 26, low: 0, depth: 300 },
+        sun: [352, 398, [255, 214, 140], .9, 15], bloom: .36,
+        clouds: { scale: 1.1, seed: 21, from: .55, much: .8, toward: -1.5, lit: [255, 206, 158], dark: [132, 108, 148] },
+        cumulus: { lit: [255, 210, 160], dark: [134, 108, 146] }, heaps: [[.05, .05, 90, .5, 9], [.11, .1, 170, .5, 27]],
+        stand: -.5,
+        ground(x, z) {
+          const off = Math.abs(x - road(z));
+          if (z < 225 && off < 4.1) { // the cobbled street, its gutters, and the crown worn by carts
+            const u = x * 2.5, r = Math.floor(z * 2 + (Math.floor(u) % 2) * .5), c = times([168, 146, 124], .6 + .62 * noise(Math.floor(u) * 1.7, r * 2.3));
+            const line = (u - Math.floor(u) < .13 || (z * 2 + (Math.floor(u) % 2) * .5) % 1 < .16) && z < 60;
+            return times(c, (line ? .55 : 1) * (off > 3.6 ? .66 : 1) * (1 + .22 * smooth(.9, .1, Math.abs(off - 1.3))));
           }
-          return mix(mix([80, 100, 40], [128, 124, 56], fbm(x * .06, z * .06, 3)), [176, 140, 70], smooth(.54, .66, fbm(x * .012, z * .012 + 5, 3)));
+          if (z < 225 && off < 5.9) return times([196, 178, 154], (.74 + .36 * noise(Math.floor((x - road(z)) / .9) * 2.3, Math.floor(z / 1.3) * 1.9)) * (z < 70 && (((x - road(z)) / .9 + 99) % 1 < .06 || (z / 1.3) % 1 < .06) ? .6 : 1)); // flagged footway
+          if (z < 300) return mix(mix([84, 104, 44], [136, 130, 62], fbm(x * .09, z * .08, 3)), [156, 126, 88], smooth(9, 6, off) * .7);
+          const p = noise(Math.floor((x + z * .3) / 70) * 3.1, Math.floor(z / 90) * 5.3);
+          return times(p < .4 ? [110, 118, 52] : p < .7 ? [206, 166, 84] : [140, 104, 66], .9 + .2 * Math.sin(x * .9 + z * .2) * (p > .4 ? 1 : 0));
         },
         builds: [
-          ...stone(-19, 64, 11, 6.2, 4, 'gable', [190, 166, 132], [128, 58, 40], .35), stone(-31, 80, 12, 7, 3.6, 'ridge', [172, 150, 122], [104, 52, 44], .25),
-          ...stone(19, 70, 12, 5.6, 3.8, 'ridge', [202, 180, 144], [142, 66, 42], .3), stone(32, 88, 10, 8.4, 4.2, 'gable', [180, 158, 130], [112, 54, 40], .4),
-          ...stone(-16, 100, 11, 5.4, 3.4, 'ridge', [196, 172, 140], [134, 66, 46], .3), stone(13, 112, 10, 6, 4, 'gable', [168, 148, 124], [96, 58, 52], .35),
-          { x: -2, z: 148, w: 7.5, d: 8, h: 17, rise: 11, roof: 'spire', color: [188, 170, 142], roofColor: [88, 74, 76], style: 'stone', lit: .2 },
-          ...stone(8, 151, 18, 8, 6, 'ridge', [182, 164, 136], [106, 62, 52], .15),
+          ...stone(-14.5, 44, 11, 6.3, 4, 'gable', [204, 178, 142], [142, 66, 46], .5, { boxes: true, ivy: true }), ...stone(-16, 62, 12, 5.8, 3.6, 'ridge', [186, 160, 128], [116, 58, 48], .4, { boxes: true }),
+          ...stone(-15, 84, 11, 6.8, 4, 'gable', [212, 190, 154], [146, 72, 48], .45), ...stone(-13.5, 110, 10, 6, 3.6, 'ridge', [178, 154, 128], [110, 60, 52], .5), ...stone(-15, 140, 12, 6.4, 3.8, 'gable', [196, 172, 138], [136, 70, 50], .4),
+          ...stone(14.5, 52, 12, 6, 3.8, 'ridge', [214, 190, 150], [150, 70, 46], .45, { boxes: true }), ...stone(15.5, 74, 11, 7.2, 4.4, 'gable', [190, 166, 136], [122, 60, 46], .5, { ivy: true }),
+          ...stone(14.5, 98, 10, 5.8, 3.6, 'ridge', [206, 178, 142], [140, 68, 48], .45, { boxes: true }), ...stone(15.5, 126, 12, 6.6, 4, 'gable', [182, 158, 130], [112, 60, 52], .4),
+          { x: 1, z: 226, w: 8, d: 8, h: 18, rise: 13, roof: 'spire', color: [206, 184, 152], roofColor: [92, 82, 92], style: 'stone', lit: .25, base: 7 }, ...stone(12, 229, 18, 8.5, 6.5, 'ridge', [196, 176, 146], [116, 72, 62], .3, { base: 7 }),
+          ...stone(at(-380, 66), 66, 12, 5.6, 3.8, 'ridge', [206, 182, 146], [140, 66, 46], .5, { boxes: true, ivy: true }), ...stone(at(-212, 80), 80, 11, 6.4, 4, 'gable', [190, 166, 134], [118, 58, 48], .45), ...stone(at(-88, 96), 96, 13, 5.8, 3.8, 'ridge', [214, 190, 154], [146, 70, 50], .5, { boxes: true }), ...stone(at(40, 128), 128, 12, 6.6, 4, 'gable', [196, 170, 138], [124, 62, 50], .45), ...stone(at(232, 140), 140, 11, 6.4, 3.8, 'ridge', [204, 178, 146], [134, 66, 50], .5),
+          house(at(132, 620), 620, 40, 18, 17, 9, 'ridge', [222, 202, 172], [96, 92, 112], { style: 'stone', lit: .3 }), house(at(100, 616), 616, 10, 10, 24, 15, 'spire', [226, 206, 176], [90, 86, 108], { style: 'stone', lit: .2 }), house(at(166, 616), 616, 10, 10, 24, 15, 'spire', [226, 206, 176], [90, 86, 108], { style: 'stone', lit: .2 }),
+          wall(at(-470, 42), at(-20, 42), 42, 1.25, [184, 162, 134]), wall(-22, -7.4, 33, 1.3, [176, 156, 130]), wall(7.2, 22, 36, 1.3, [176, 156, 130]),
         ],
         things: () => [
-          ...scatter(22, 360, -600, 600, 130, 1200, 'tree', 6, 11, (x, z) => noise(x * .012, z * .012 + 7) > .55 && Math.abs(x) > 20),
-          ...scatter(23, 200, -36, 36, 14, 60, 'tuft', .3, .7, x => Math.abs(x) > 8),
-          { kind: 'tree', x: -40, z: 58, h: 12, look: 2 }, { kind: 'tree', x: 36, z: 56, h: 10, look: 1 },
+          ...[[-5.2, 30], [5.4, 46], [-4.6, 70], [6.4, 94], [-2, 132]].flatMap(([x, z]) => { const p = x + road(z) + 1.5; return [bar([p, 0, z], [p, 3.9, z], .15, [44, 42, 46], { w2: .1 }), bar([p, 3.9, z], [p, 4.5, z], .46, [255, 226, 150], { glow: true, w2: .3 }), bar([p - .32, 4.6, z], [p + .32, 4.6, z], .14, [40, 38, 42]), lamp(p, z, 4.2, [255, 180, 92], 3.6, { much: .75 })]; }),
+          ...[[-14, 44, 11], [-15, 84, 12], [15, 52, 11], [16, 98, 11]].map(([x, z, y], i) => ({ kind: 'smoke', x: x + 4, z: z - .5, h: 9, y: y + rise(z) - 1.5, look: 1, shade: .9 - i * .05 })),
+          ...[[-440, 52, 1], [-292, 58, 2], [-150, 56, 0], [-40, 62, 3]].map(([p, z, look]) => ({ kind: 'tree', x: at(p, z), z, h: 8.5 + look, look })), ...[[-340, 50], [-250, 54], [-110, 52]].map(([p, z]) => ({ kind: 'haystack', x: at(p, z), z, h: 2.4 })), ...[70, 86, 102, 190, 206].map((p, i) => ({ kind: 'cypress', x: at(p, 190), z: 190, h: 17 + i % 3 * 2, look: i % 3 })), ...[[-380, 66], [-88, 96]].map(([p, z]) => ({ kind: 'smoke', x: at(p, z) + 4, z: z - .5, h: 9, y: 9.4, look: 1, shade: .9 })),
+          { kind: 'jeep', x: 3, z: 38, h: 1.9, flip: true }, { kind: 'truck', x: -.5, z: 88, h: 2.9 },
+          ...[[1.2, 37, 1], [-3, 56, 0], [-2.2, 56.6, 2], [3.4, 72, 1], [2.4, 110, 0]].map(([x, z, look]) => ({ kind: 'soldier', x: x + road(z), z, h: 1.85, look })),
+          ...[[-6.8, 31.5, 1], [-7.9, 32, 0], [6.6, 34.5, 0]].map(([x, z, look]) => ({ kind: 'barrel', x, z, h: 1.1, look })),
+          { kind: 'tree', x: at(190, 40), z: 40, h: 12, look: 2 }, { kind: 'tree', x: at(846, 44), z: 44, h: 12.5, look: 1 }, { kind: 'tree', x: -11, z: 208, h: 11 }, { kind: 'tree', x: 26, z: 205, h: 12, look: 2 },
+          scatter(22, 320, -600, 600, 300, 1300, 'tree', 6, 11, (x, z) => noise(x * .012, z * .012 + 7) > .55, 4), scatter(25, 90, -300, 300, 250, 800, 'cypress', 10, 17, (x, z) => noise(x * .018, z * .02) > .6),
+          strew(23, 620, 13, 60, 'grass', .3, .7, (x, z) => Math.abs(x - road(z)) > 6.1, [0, 1, 2]), strew(24, 130, 13, 36, 'flowers', .5, .85, (x, z) => between(Math.abs(x - road(z)), 6, 8.4) && noise(x * .2, z * .3) > .42, [1, 0, 2, 3]),
+          ...[[420, 372, 300], [446, 364, 320], [470, 378, 340], [556, 356, 300]].map(([p, r, z]) => ({ kind: 'gull', x: at(p, z), z, h: 1.7, y: 6.5 + (HOR - r) / F * z, shade: .35 })),
         ],
       };
     },
-    // Tuscany: ridge after ridge, cypresses and a farmhouse
+    // Tuscany: a white road up through cypresses to a farmhouse, and ridge after ridge in the morning mist
     hills() {
-      const rolls = rolling(.0048, 96, 40, 520, 31);
-      const height = (x, z) => rolls(x, z) + peak(x, z, -44, 170, 9, 46) + peak(x, z, 0, 3000, 210, 1400) * fbm(x * .002, z * .002, 4);
+      const rolls = rolling(.0042, 130, 170, 760, 31), farm = [17, 176];
+      const height = (x, z) => rolls(x, z) + (fbm(x * .02, z * .02, 3) - .5) * 2 * smooth(20, 60, z) - 13 * smooth(44, 110, z) * smooth(210, 130, z) + peak(x, z, farm[0], farm[1], 17, 52) + peak(x, z, 120, 2900, 260, 1050) * (.5 + fbm(x * .002, z * .002, 4)) + peak(x, z, 330, 1050, 70, 190) + peak(x, z, 262, 610, 52, 130) + peak(x, z, at(1290, 180), 180, 15, 50) + peak(x, z, 1800, 2500, 260, 700);
+      const road = z => 5.5 * Math.sin(z * .038 - .4) * smooth(8, 60, z) + (z > 90 ? (farm[0] - 3) * smooth(90, 165, z) : 0) + 1.6, vines = (x, z) => between(z, 52, 128) && x < road(z) - 4 && x > -58;
+      const s = house(farm[0], farm[1], 15, 10, 7, 3, 'ridge', [236, 192, 132], [178, 88, 54], { style: 'stone', shutters: [92, 104, 74], ivy: true });
       return {
-        eye: 15, height, shadows: 6, light: [-.7, .46, -.3], ambient: [.54, .56, .68], sunlight: [1, .8, .5], tint: [1.03, .95, .84],
-        sky: [[88, 138, 204], [160, 190, 224], [250, 222, 176]], haze: [190, 188, 204], fog: 1500, far: 4800,
-        sun: [230, 270, [255, 236, 180], .6, 13],
-        clouds: { scale: .9, seed: 33, from: .57, toward: -1.4, lit: [255, 238, 208], dark: [168, 160, 188] },
+        eye: 8, height, shadows: 6, drift: .3, blades: true, light: [-.82, .38, -.2], ambient: [.53, .56, .68], sunlight: [1.28, .98, .56], tint: [1.05, .96, .82],
+        sky: [[74, 126, 200], [162, 190, 224], [255, 228, 182]], haze: [184, 192, 214], sunhaze: [255, 226, 178], fog: 1050, far: 4800, mist: { much: .62, top: 14, low: -22, depth: 260 },
+        sun: [430, 378, [255, 234, 176], .85, 13], bloom: .36,
+        clouds: { scale: .9, seed: 33, from: .58, much: .7, toward: -1.4, lit: [255, 242, 216], dark: [180, 172, 198] },
+        cumulus: { lit: [255, 242, 212], dark: [172, 166, 196] }, heaps: [[.07, .045, 100, .46, 15], [.15, .09, 190, .42, 35]],
+        stand: .6,
         ground(x, z) {
-          const band = fbm(x * .009 + 3, z * .009, 3);
-          let c = band < .42 ? [96, 106, 46] : band < .52 ? [186, 156, 76] : band < .6 ? [126, 130, 56] : [164, 124, 72];
-          if (band >= .6 && Math.sin((x + z * .4) * 1.5) > .3) c = [92, 100, 44]; // vine rows
-          return mix(c, [204, 178, 108], fbm(x * .12, z * .12, 3) * .3);
+          const off = Math.abs(x - road(z)) + (noise(x * .9, z * .7) - .5) * .7;
+          if (z < 172 && off < 1.9) return times([226, 208, 176], .8 + .16 * noise(x * 7, z * 6) + .14 * noise(x * 2, z * 2) - (Math.abs(off - .2) < .4 ? .1 : 0));
+          if (vines(x, z)) return mix([176, 130, 84], [150, 148, 76], noise(x * .8, z * .5));
+          const band = fbm(x * .0085 + 3, z * .0085, 3) + (fbm(x * .06, z * .05, 3) - .5) * .05;
+          let c = mix(mix(mix([104, 122, 50], [212, 178, 92], smooth(.41, .435, band)), [142, 146, 64], smooth(.515, .535, band)), [184, 138, 84], smooth(.59, .61, band));
+          if (z > 110 && between(band, .43, .52)) c = times(c, .93 + .1 * Math.sin((x * .7 - z * .5) * 1.1)); // mown in rows
+          if (z > 140 && band >= .52 && Math.sin((x + z * .4) * .9) > .2) c = mix(c, [92, 108, 48], .7); // more vines, far off
+          if (z < 60) c = mix([110, 128, 52], [196, 174, 92], fbm(x * .09, z * .08, 4));
+          return mix(c, [214, 190, 118], fbm(x * .12, z * .12, 3) * .26);
         },
-        builds: [house(-44, 168, 17, 10, 7, 2.8, 'ridge', [220, 176, 120], [164, 80, 48], { style: 'stone' }),
-          house(-33, 171, 6, 7, 11, 2, 'spire', [210, 166, 114], [150, 72, 44], { style: 'stone', door: false })],
+        builds: [s, chimney(s), house(farm[0] + 10.5, 179, 6, 7, 11, 2.2, 'spire', [226, 182, 122], [166, 80, 50], { style: 'stone', door: false }),
+          house(at(706, 560), 560, 24, 16, 12, 5, 'ridge', [232, 196, 146], [170, 88, 58], { style: 'stone' }), house(at(724, 566), 566, 10, 10, 26, 3, 'spire', [226, 188, 138], [160, 84, 56], { style: 'stone', door: false }), house(at(690, 590), 590, 30, 14, 10, 4, 'ridge', [222, 184, 134], [164, 86, 60], { style: 'stone' }),
+          ...[[846, 604, 18, 10], [872, 600, 16, 13], [898, 606, 20, 11], [924, 602, 16, 12], [884, 622, 22, 15], [910, 624, 18, 14]].map(([p, z, w, h], i) => house(at(p, z), z, w, 14, h, 4.5, i % 2 ? 'ridge' : 'gable', [[236, 200, 148], [222, 184, 134], [240, 212, 166]][i % 3], [172, 90, 60], { style: 'stone' })), house(at(893, 614), 614, 8, 8, 34, 4, 'spire', [230, 192, 142], [160, 84, 56], { style: 'stone', door: false }),
+          house(at(1290, 176), 176, 16, 10, 7, 3.2, 'ridge', [240, 204, 150], [176, 90, 58], { style: 'stone', shutters: [84, 104, 84], ivy: true }), wall(at(1040, 46), at(1500, 46), 46, 1.2, [204, 184, 150]),
+          wall(-24, -4.6, 29, 1.15, [204, 184, 150]), wall(5.4, 30, 31, 1.15, [204, 184, 150])],
         things: () => [
-          ...[-62, -57, -51, -26, -20, -15, -9].map((x, i) => ({ kind: 'cypress', x, z: 160 + (i % 3) * 6, h: 12 + (i % 3) * 2.5, look: i % 3 })),
-          ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => ({ kind: 'cypress', x: 20 + i * 5.5 + Math.sin(i) * 2, z: 105 + i * 19, h: 11 + (i % 2) * 2, look: i % 3 })),
-          ...scatter(32, 380, -650, 650, 120, 1300, 'tree', 4, 8, (x, z) => noise(x * .014 + 2, z * .014) > .6),
-          ...scatter(34, 90, -300, 300, 140, 800, 'cypress', 9, 15, (x, z) => noise(x * .02, z * .02) > .66),
-          ...scatter(35, 340, -46, 46, 16, 90, 'tuft', .4, .9),
+          ...Array.from({ length: 15 }, (_, i) => { const z = 50 + i * 8.6, k = i % 2 ? -1 : 1; return { kind: 'cypress', x: road(z) + k * 3.4, z, h: 7.6 + (i * 7 % 4) * .8, look: i % 3 }; }),
+          ...[-13, -8.5, 20, 25].map((x, i) => ({ kind: 'cypress', x: farm[0] + x, z: 182 + (i % 3) * 4, h: 13 + (i % 3) * 2, look: i % 3 })),
+          ...[1232, 1246, 1336, 1352, 1374].map((p, i) => ({ kind: 'cypress', x: at(p, 178), z: 178 + i % 2 * 6, h: 13 + i % 3 * 2, look: i % 3 })), ...[[1090, 60], [1160, 74], [1222, 62], [1330, 70], [1400, 58], [1460, 72], [1120, 96], [1260, 92], [1390, 98]].map(([p, z], i) => ({ kind: 'olive', x: at(p, z), z, h: 6 + i % 3, look: i % 3 })), ...[820, 842, 950, 972].map((p, i) => ({ kind: 'cypress', x: at(p, 300), z: 300, h: 18 + i % 2 * 4, look: i % 3 })),
+          { kind: 'olive', x: at(210, 34), z: 34, h: 8.5, look: 1 }, { kind: 'olive', x: at(806, 42), z: 42, h: 10 }, { kind: 'olive', x: at(700, 58), z: 58, h: 6.5, look: 2 }, { kind: 'olive', x: at(770, 70), z: 70, h: 7, look: 1 }, { kind: 'olive', x: at(648, 78), z: 78, h: 6, look: 2 },
+          // rows of vines running down the slope
+          ...Array.from({ length: 13 }, (_, r) => 54 + r * 5.6).flatMap(z => Array.from({ length: 30 }, (_, i) => ({ kind: 'bush', x: road(z) - 5 - i * 1.7, z: z + Math.sin(i) * .2, h: 1.5, look: (i + z | 0) % 3, shade: .95 }))).filter(t => vines(t.x, t.z)),
+          scatter(32, 420, -650, 650, 210, 1500, 'tree', 5, 9, (x, z) => noise(x * .014 + 2, z * .014) > .58, 4), scatter(34, 170, -460, 460, 230, 1100, 'cypress', 10, 17, (x, z) => noise(x * .02, z * .02) > .63), scatter(36, 90, 20, 90, 110, 200, 'olive', 4, 6, (x, z) => Math.hypot(x - farm[0], z - farm[1]) > 24),
+          strew(35, 1200, 12, 56, 'grass', .35, .85, (x, z) => Math.abs(x - road(z)) > 2, [1, 2, 0, 2]), strew(37, 460, 12, 46, 'flowers', .5, .9, (x, z) => Math.abs(x - road(z)) > 2.1 && noise(x * .2 + 3, z * .16) > .46, [1, 1, 2, 3]),
+          ...[[-3.4, 17, 0], [4.9, 20, 1], [5.8, 21, 2]].map(([x, z, look]) => ({ kind: 'rock', x, z, h: .6, look })),
         ],
       };
     },
-    // Birmingham in the rain: brick terraces, smoke and a barrage balloon
+    // Birmingham in the rain: a street of brick terraces, lamps in the wet, chimneys and a barrage balloon
     city() {
-      const rand = seeded(41), brick = [[132, 66, 52], [112, 60, 50], [146, 84, 62], [98, 70, 62], [124, 98, 84]];
-      const block = (x, z, w, h) => ({ x, z, w, d: 12, h, rise: 3, roof: rand() < .5 ? 'gable' : 'ridge', color: brick[Math.floor(rand() * brick.length)], roofColor: [58, 62, 74], style: 'brick', lit: .2, door: true });
+      const rand = seeded(41), brick = [[150, 72, 54], [128, 66, 54], [162, 92, 66], [110, 76, 68], [140, 108, 90]], roofs = [[70, 74, 88], [62, 64, 76], [84, 80, 88]];
+      const block = (x, z, w, h, more) => ({ x, z, w, d: 13, h, rise: 3.2, roof: rand() < .45 ? 'gable' : 'ridge', color: brick[Math.floor(rand() * brick.length)], roofColor: roofs[Math.floor(rand() * 3)], style: 'brick', lit: .46, door: true, doorway: [[38, 70, 60], [110, 34, 32], [36, 48, 82]][Math.floor(rand() * 3)], base: 0, ...more });
       const builds = [];
-      for (const [z, tall, gap] of [[70, 11, 17], [120, 14, 9], [190, 17, 3], [300, 20, 0]]) {
-        for (let x = -z * .8; x < z * .8; x += 14) if (Math.abs(x) > gap) { const s = block(x + rand() * 3, z + rand() * 16, 11 + rand() * 4, tall * (.7 + rand() * .6)); s.base = 0; builds.push(s); if (z < 150) builds.push(chimney(s)); }
-      }
-      for (const [x, z, h] of [[-52, 210, 46], [30, 330, 58], [78, 250, 40]]) builds.push({ x, z, w: 4.2, d: 4, h, color: [118, 62, 48], style: 'brick', glass: false });
+      for (let z = 40, i = 0; z < 330; z += 14 + i * .6, i++) for (const k of [-1, 1]) { const s = block(k * (15.5 + rand()), z, 12, 8 + rand() * 5 + z * .012); builds.push(s); if (z < 190) builds.push(chimney(s)); }
+      for (let x = -150; x < 150; x += 16) if (Math.abs(x) > 24) { builds.push(block(x, 150 + rand() * 60, 14, 12 + rand() * 8)); builds.push(block(x + 5, 260 + rand() * 60, 15, 16 + rand() * 14)); }
+      builds.push({ x: 4, z: 372, w: 34, d: 14, h: 26, rise: 7, roof: 'ridge', color: [128, 112, 100], roofColor: [70, 74, 86], style: 'stone', lit: .5, base: 0 }, { x: 4, z: 366, w: 9, d: 9, h: 40, rise: 13, roof: 'spire', color: [136, 120, 106], roofColor: [66, 84, 84], style: 'stone', lit: .3, base: 0 });
+      for (let p = -500, i = 0; p < 300; p += 150, i++) { const z = 62 + i % 2 * 5, s = block(at(p, z), z, 9.6, 8 + i % 3 * 1.6); builds.push(s, chimney(s)); }
+      const stacks = [[-58, 210, 44], [-44, 330, 58], [46, 300, 56], [74, 250, 42], [at(64, 260), 260, 52], [at(196, 300), 300, 62], [at(-300, 200), 200, 40]];
+      for (const [x, z, h] of stacks) builds.push({ x, z, w: 4.4, d: 4, h, color: [132, 70, 54], style: 'brick', glass: false, base: 0 });
       return {
-        eye: 9, height: () => 0, light: [-.3, .8, -.5], ambient: [.74, .77, .84], sunlight: [.3, .3, .32], tint: [.82, .84, .9],
-        sky: [[102, 112, 130], [134, 142, 154], [178, 180, 180]], haze: [158, 164, 174], fog: 520, far: 900,
-        clouds: { scale: 1.3, seed: 42, from: .4, soft: .26, toward: 0, lit: [190, 194, 200], dark: [88, 96, 112] },
-        builds,
+        eye: 6.5, height: () => 0, flat: true, light: [-.3, .8, -.5], ambient: [.66, .71, .82], sunlight: [.34, .34, .38], tint: [.84, .86, .94], rich: 1.16, punch: .7, bloom: .4,
+        sky: [[92, 104, 126], [132, 142, 158], [192, 192, 190]], haze: [160, 168, 182], fog: 330, far: 900,
+        clouds: { scale: 1.3, seed: 42, from: .38, soft: .3, toward: 0, lit: [204, 208, 212], dark: [88, 98, 118] },
+        builds, stand: 0,
         ground(x, z) {
-          if (Math.abs(x) > 9) return times([128, 122, 116], .8 + .35 * noise(Math.floor(x / 1.2) * 2.1, Math.floor(z / 1.2) * 1.3)); // flags
-          const c = times([78, 76, 80], .7 + .55 * noise(Math.floor(x * 2.4) * 1.9, Math.floor(z * 2.2 + (Math.floor(x * 2.4) % 2) * .5) * 2.7));
-          return Math.abs(Math.abs(x) - 8.6) < .35 ? [156, 150, 142] : c;
+          const off = Math.abs(x);
+          if (off > 6.6) return times([150, 146, 142], (.74 + .36 * noise(Math.floor(x / 1.2) * 2.1, Math.floor(z / 1.5) * 1.3)) * (z < 60 && ((x / 1.2 + 99) % 1 < .05 || (z / 1.5) % 1 < .05) ? .66 : 1)); // flags
+          if (off > 6.1) return [186, 182, 176]; // the kerb
+          if (Math.abs(off - 1.6) < .055 || Math.abs(off - 3) < .055) return [136, 142, 152]; // tram rails
+          const u = x * 2.6, r = z * 2.2 + (Math.floor(u) % 2) * .5;
+          return times([92, 92, 102], (.62 + .7 * noise(Math.floor(u) * 1.9, Math.floor(r) * 2.7)) * (z < 60 && (u - Math.floor(u) < .14 || r % 1 < .16) ? .6 : 1));
         },
-        shine: (x, z) => (fbm(x * .22, z * .09, 4) > .47 ? 1 : 0),
+        shine: (x, z) => (Math.abs(x) < 6 && (fbm(x * .24, z * .085, 4) > .41) || fbm(x * .2 + 4, z * .1, 3) > .56 ? 1 : 0),
         things: () => [
-          { kind: 'balloon', x: -38, z: 330, h: 30, y: 66 }, { kind: 'balloon', x: 120, z: 620, h: 30, y: 110 },
-          ...[[-52, 210, 50], [30, 330, 62]].map(([x, z, y]) => ({ kind: 'smoke', x: x + 7, z: z - 3, h: 30, y: y - 6 })),
-          { kind: 'truck', x: -4, z: 56, h: 3.6 }, { kind: 'truck', x: 5, z: 118, h: 3.6, flip: true },
+          { kind: 'balloon', x: at(400, 330), z: 330, h: 24, y: 42 }, { kind: 'balloon', x: at(640, 420), z: 420, h: 26, y: 50, flip: true }, { kind: 'balloon', x: at(548, 800), z: 800, h: 30, y: 74 },
+          { kind: 'balloon', x: at(122, 400), z: 400, h: 26, y: 74 }, { kind: 'balloon', x: at(-180, 360), z: 360, h: 24, y: 48, flip: true }, ...[[-400, 42], [-250, 44], [-96, 42]].flatMap(([p, z]) => { const x = at(p, z); return [bar([x, 0, z], [x, 5, z], .17, [40, 48, 46], { w2: .1 }), bar([x, 4.7, z], [x, 5.3, z], .36, [255, 232, 170], { glow: true }), lamp(x, z, 5, [255, 186, 96], 3.8, { much: .7, shimmer: .6, always: true })]; }), { kind: 'bus', x: at(-180, 52), z: 52, h: 4.5 }, ...[[-330, 40, 0], [-318, 41, 1], [-140, 39, 2], [-60, 46, 0]].map(([p, z, look]) => ({ kind: 'walker', x: at(p, z), z, h: 2.15, look })),
+          ...stacks.map(([x, z, y]) => ({ kind: 'smoke', x: x + 6, z: z - 2, h: 30, y: y - 4, look: 2 })),
+          ...[[-13, 40], [-14, 69], [14, 54], [15, 84]].map(([x, z]) => ({ kind: 'smoke', x: x + 4.4, z: z - 1, h: 9, y: 13, look: 0 })),
+          ...[24, 41, 62, 90, 126, 170].flatMap((z, i) => { const k = i % 2 ? 1 : -1, x = k * 7.3; return [bar([x, 0, z], [x, 5, z], .17, [40, 48, 46], { w2: .1 }), bar([x, 4.9, z], [x - k * 1.1, 5.2, z], .09, [40, 48, 46]), bar([x - k * 1.1, 4.7, z], [x - k * 1.1, 5.15, z], .34, [255, 232, 170], { glow: true }), lamp(x - k * 1.1, z, 4.9, [255, 186, 96], 3.8, { much: .7, shimmer: .62, always: true })]; }),
+          { kind: 'bus', x: 3.5, z: 66, h: 4.5, flip: true }, lamp(-.2, 65, 1.1, [255, 224, 160], 1.6, { much: .6, shimmer: .5, always: true }), { kind: 'truck', x: -3.3, z: 46, h: 2.9 }, lamp(-5.3, 45.5, 1, [255, 224, 160], 1.5, { much: .7, shimmer: .6, always: true }), { kind: 'truck', x: 3, z: 120, h: 2.9, flip: true },
+          // pillar box
+          bar([-7.9, 0, 27], [-7.9, 1.55, 27], .62, [196, 30, 28]), bar([-8.25, 1.6, 27], [-7.55, 1.6, 27], .2, [170, 24, 24]), bar([-8.1, 1.2, 26.7], [-7.75, 1.2, 26.7], .07, [20, 14, 14]),
+          ...[[-8.4, 33, 0], [8.1, 30, 1], [7.7, 38, 2], [-7.9, 52, 1], [-9, 53, 2], [1, 88, 0], [8.4, 74, 1], [-8, 98, 2]].map(([x, z, look]) => ({ kind: 'walker', x, z, h: 2.15, look, flip: z % 2 > 0 })),
+          ...[[8.6, 24], [9.4, 24.6], [-9.3, 29]].map(([x, z]) => ({ kind: 'sandbags', x, z, h: .95 })),
         ],
-        after(g, drop) {
-          for (let i = 0; i < 1100; i++) {
-            const x = drop() * W, y = drop() * H, n = drop();
-            g.strokeStyle = `rgba(214,224,240,${.08 + n * .2})`; g.lineWidth = .7 + n;
-            g.beginPath(); g.moveTo(x, y); g.lineTo(x - 3 - n * 4, y + 14 + n * 22); g.stroke();
+        after(g, drop, { x: x0, y: y0, w, h }) {
+          for (let i = 0; i < w * h / 700; i++) {
+            const x = x0 + drop() * w, y = y0 + drop() * h, n = drop() ** 2;
+            g.strokeStyle = `rgba(220,230,244,${.06 + n * .2})`; g.lineWidth = .5 + n;
+            g.beginPath(); g.moveTo(x, y); g.lineTo(x - 2 - n * 5, y + 9 + n * 30); g.stroke();
           }
+          for (let i = 0; i < w * .5; i++) { const y = 560 + drop() * 570, k = (y - 460) / 300; g.strokeStyle = 'rgba(226,236,248,.34)'; g.lineWidth = .8; g.beginPath(); g.ellipse(x0 + drop() * w, y, 2 + 4 * k, .8 + 1.5 * k, 0, Math.PI, TAU); g.stroke(); } // drops striking the road
         },
       };
     },
-    // the last of the sun over a bivouac: tents, a truck and dark country
+    // the last of the sun over a bivouac: tents, a fire, lanterns, and dark country folding away
     dusk() {
-      const rolls = rolling(.004, 50, 150, 700, 51);
-      const height = (x, z) => rolls(x, z) + peak(x, z, -700, 2600, 180, 600) + peak(x, z, 650, 2900, 230, 700);
-      const tent = (x, z, lit) => ({ x, z, w: 8, d: 10, h: 1.6, rise: 2.8, roof: 'gable', color: [128, 118, 76], roofColor: [112, 104, 66], style: 'canvas', lit });
+      const rolls = rolling(.0042, 90, 210, 900, 51);
+      const height = (x, z) => rolls(x, z) + 12 * smooth(260, 700, z) + (fbm(x * .03, z * .03, 3) - .5) * 1.5 * smooth(14, 40, z) + peak(x, z, -500, 2600, 190, 620) + peak(x, z, 420, 3000, 240, 700) * (.7 + .5 * fbm(x * .004, 3, 3));
+      const tent = (x, z, lit) => ({ x, z, w: 7.4, d: 10, h: 1.6, rise: 2.8, roof: 'gable', color: [150, 138, 92], roofColor: [132, 122, 80], style: 'canvas', lit }), track = z => 1.5 + Math.sin(z * .045) * 4 + z * .03;
+      const fire = [at(560, 44), 44];
       return {
-        eye: 8, height, shadows: 6, light: [-.3, .2, .9], ambient: [.62, .54, .66], sunlight: [1.3, .78, .46], tint: [.74, .56, .5],
-        sky: [[38, 50, 100], [178, 94, 100], [255, 170, 82]], haze: [150, 90, 88], fog: 1300, far: 4200,
-        sun: [330, 420, [255, 188, 92], 1, 30], disc: [255, 232, 160],
-        clouds: { scale: 1.2, seed: 53, from: .52, toward: 0, lit: [255, 146, 86], dark: [82, 54, 88] },
-        ground(x, z) { return mix(mix([98, 80, 42], [62, 58, 30], fbm(x * .04, z * .04, 4)), [128, 96, 56], smooth(.56, .7, fbm(x * .09 + 4, z * .06, 3))); },
-        builds: [tent(-18, 62, true), tent(-29, 82, false), tent(17, 76, true), tent(30, 98, true), tent(-10, 110, false)],
-        things: () => [
-          { kind: 'truck', x: 8, z: 55, h: 3.8 }, { kind: 'truck', x: -36, z: 120, h: 3.8, flip: true },
-          ...scatter(52, 420, -700, 700, 180, 1500, 'tree', 6, 11, (x, z) => noise(x * .009, z * .012) > .55),
-          ...scatter(54, 320, -40, 40, 14, 60, 'tuft', .4, 1),
-          { kind: 'tree', x: -44, z: 90, h: 14, look: 1 }, { kind: 'tree', x: 46, z: 104, h: 12, look: 2 },
-        ],
-      };
-    },
-    // Camp Hale, Colorado: deep snow, pines and the Rockies
-    mountains() {
-      const ridge = (x, z) => { const a = 1 - Math.abs(2 * noise(x, z) - 1); return a * a; };
-      const height = (x, z) => {
-        const rise = smooth(220, 1500, z);
-        if (!rise) return (fbm(x * .03, z * .03, 3) - .5) * 2.4;
-        const m = ridge(x * .0021 + 3, z * .0021) * 330 + ridge(x * .0052, z * .0052 + 7) * 115 + ridge(x * .013 + 5, z * .013) * 42 + fbm(x * .03, z * .03, 3) * 20;
-        return (fbm(x * .03, z * .03, 3) - .5) * 2.4 + rise * m * (.55 + .75 * smooth(900, 2600, z));
-      };
-      return {
-        eye: 14, height, shadows: 9, light: [-.75, .48, -.35], ambient: [.56, .66, .86], sunlight: [.62, .55, .42], tint: [.98, 1, 1.04],
-        sky: [[42, 98, 178], [108, 164, 220], [200, 222, 240]], haze: [164, 192, 224], fog: 3000, far: 5600,
-        clouds: { scale: .8, seed: 61, from: .6, toward: -1.4, lit: [255, 252, 248], dark: [160, 180, 210] },
-        ground(x, z, h, steep) {
-          const rock = mix([78, 76, 86], [126, 116, 112], fbm(x * .03, z * .08 + h * .06, 4));
-          const snow = mix([226, 234, 248], [252, 253, 255], fbm(x * .06, z * .06, 3));
-          return mix(snow, rock, smooth(.3, .52, steep + (fbm(x * .022, z * .022, 4) - .5) * .42) * smooth(20, 70, h));
-        },
-        things: () => [
-          ...scatter(62, 1500, -800, 800, 200, 950, 'snowpine', 7, 14, (x, z) => noise(x * .012, z * .012) > .5 && height(x, z) < 70),
-          ...scatter(63, 80, -110, 110, 70, 210, 'snowpine', 8, 15, x => Math.abs(x) > 14),
-          { kind: 'snowpine', x: -26, z: 56, h: 15, look: 1 }, { kind: 'snowpine', x: 24, z: 62, h: 13, look: 2 }, { kind: 'snowpine', x: -34, z: 72, h: 11 },
-        ],
-        builds: [house(13, 120, 11, 8, 4, 3.4, 'gable', [118, 82, 52], [232, 238, 250], { style: 'plaster', lit: .8 })],
-      };
-    },
-    // Belleau Wood: mist among the trunks, poppies at their feet
-    forest() {
-      return {
-        eye: 7, height: rolling(.02, 6, 25, 140, 71), light: [-.5, .7, -.3], ambient: [.62, .66, .62], sunlight: [.55, .55, .42], tint: [.92, .96, .9],
-        sky: [[142, 160, 152], [176, 188, 166], [206, 208, 180]], haze: [176, 188, 164], fog: 120, far: 500,
-        clouds: { scale: 1.4, seed: 72, from: .46, soft: .3, toward: 0, lit: [224, 224, 196], dark: [128, 142, 132] },
+        eye: 7, height, shadows: 6, blades: true, light: [-.35, .2, .8], ambient: [1, .76, .8], sunlight: [1.9, 1.1, .64], tint: [1.12, .82, .68], grain: .62, rich: 1.16, bloom: .42,
+        sky: [[30, 42, 92], [176, 88, 104], [255, 178, 88]], haze: [176, 102, 96], sunhaze: [255, 168, 92], fog: 900, far: 4200, mist: { much: .5, top: 18, low: 0, depth: 420 },
+        sun: [500, 434, [255, 196, 98], 1.1, 25], disc: [255, 240, 184],
+        clouds: { scale: 1.2, seed: 53, from: .5, toward: 0, lit: [255, 150, 92], dark: [88, 56, 94] },
+        cumulus: { lit: [255, 164, 96], dark: [104, 62, 98] }, heaps: [[.06, .035, 110, .5, 7], [.12, .07, 190, .46, 19]],
+        stand: 0,
         ground(x, z) {
-          const moss = mix([52, 74, 28], [110, 118, 46], fbm(x * .18, z * .18, 3));
-          return mix(moss, mix([92, 66, 38], [142, 104, 54], noise(x * 4, z * 4)), smooth(.44, .62, fbm(x * .07 + 2, z * .07, 4)));
+          const c = mix(mix([124, 102, 54], [92, 88, 44], fbm(x * .05, z * .05, 4)), [146, 112, 68], smooth(.54, .7, fbm(x * .09 + 4, z * .06, 3)));
+          const off = Math.abs(x - track(z)), rut = Math.min(Math.abs(off - 1), 9), glow = z < 90 ? Math.exp(-Math.hypot(x - fire[0], z - fire[1]) / 4.6) : 0;
+          const d = z < 170 && off < 2.3 ? mix(c, times([168, 122, 78], rut < .4 ? .66 : 1), smooth(2.3, 1.5, off)) : c;
+          return glow > .02 ? [d[0] + 230 * glow, d[1] + 110 * glow, d[2] + 26 * glow] : d;
+        },
+        builds: [tent(-12, 40, true), tent(-15, 60, true), tent(-13, 84, false), tent(-15, 110, true), tent(15, 50, true), tent(17, 72, true), tent(16.5, 98, false), tent(19, 128, true), tent(-26, 76, true), tent(29, 88, true), tent(-30, 124, false), ...[[1120, 60, true], [1262, 66, true], [1410, 60, true], [1180, 92, false], [1330, 98, true], [1450, 104, true], [1090, 120, true], [800, 130, true], [900, 150, true]].map(([p, z, lit]) => tent(at(p, z), z, lit))],
+        things: () => [
+          { kind: 'campfire', x: fire[0], z: fire[1], h: 2.3, glow: true }, { kind: 'light', x: fire[0], z: fire[1], h: 1, y: .8, r: 6, color: [255, 128, 46], much: .7 }, { kind: 'smoke', x: fire[0] + 1.2, z: fire[1] + .3, h: 9, y: 1.6, look: 0, shade: .9 },
+          ...[[-2, 44.4, 0], [1.9, 43.4, 1], [-.9, 46.6, 2], [1.6, 47, 0], [-9, 37, 1], [6.5, 63, 2], [7.6, 64, 0]].map(([x, z, look]) => ({ kind: 'soldier', x: x + (z > 42 && z < 48 ? fire[0] : 0), z, h: 1.85, look, shade: .8 })),
+          ...[[-8, 39.6], [11, 49.6], [-11, 59.6], [13, 71.6], [-11, 109]].flatMap(([x, z]) => [bar([x, 0, z], [x, 2.2, z], .09, [60, 44, 30]), lamp(x, z, 2.2, [255, 176, 84], 1.9, { much: .7 })]),
+          { kind: 'campfire', x: at(1196, 54), z: 54, h: 2.3, glow: true }, { kind: 'light', x: at(1196, 54), z: 54, h: 1, y: .8, r: 6, color: [255, 128, 46], much: .7 }, ...[[1170, 53, 0], [1224, 54, 1], [1300, 50, 2]].map(([p, z, look]) => ({ kind: 'soldier', x: at(p, z), z, h: 1.85, look, shade: .8 })), ...[[1160, 59.6], [1302, 65.6], [1370, 59.6]].flatMap(([p, z]) => { const x = at(p, z); return [bar([x, 0, z], [x, 2.2, z], .09, [60, 44, 30]), lamp(x, z, 2.2, [255, 176, 84], 1.9, { much: .7 })]; }), { kind: 'truck', x: at(1340, 46), z: 46, h: 3 }, { kind: 'tree', x: at(1066, 58), z: 58, h: 13 }, { kind: 'tree', x: at(1474, 54), z: 54, h: 13, look: 2 }, { kind: 'tree', x: at(968, 104), z: 104, h: 15, look: 1 },
+          { kind: 'truck', x: 9, z: 86, h: 3 }, { kind: 'truck', x: -5, z: 126, h: 3, flip: true }, { kind: 'jeep', x: -6.4, z: 30, h: 1.9 }, { kind: 'colors', x: at(446, 74), z: 74, h: 12, shade: .9 },
+          ...[[7.8, 29, 0], [8.8, 29.4, 1], [8.2, 27.8, 2]].map(([x, z, look]) => ({ kind: 'barrel', x, z, h: 1.1, look })), { kind: 'crate', x: 6, z: 27.6, h: 1.1 }, { kind: 'crate', x: 5, z: 28.6, h: 1.1 }, { kind: 'crate', x: 5.6, z: 28.2, h: 1, y: 1.1 }, { kind: 'sandbags', x: -8.4, z: 24, h: 1.3 }, { kind: 'sandbags', x: -5.9, z: 24.3, h: 1.25 },
+          poles([[-20, 52], [-20, 80], [-21, 112], [-22, 150], [-24, 200], [-26, 260]], 8.5, [66, 46, 36], [40, 24, 28]),
+          { kind: 'tree', x: at(204, 46), z: 46, h: 13, look: 1 }, { kind: 'tree', x: at(834, 50), z: 50, h: 14, look: 2 },
+          scatter(52, 460, -700, 700, 210, 1600, 'tree', 6, 12, (x, z) => noise(x * .009, z * .012) > .55, 4),
+          strew(54, 760, 12, 70, 'grass', .3, .75, (x, z) => Math.abs(x - track(z)) > 2.1, [2, 3, 3, 1]),
+          ...[[380, 352, 400], [402, 346, 410], [424, 341, 420], [360, 345, 390], [338, 339, 380]].map(([p, r, z]) => ({ kind: 'gull', x: at(p, z), z, h: 2, y: 7 + (HOR - r) / F * z, shade: .16 })),
+        ],
+      };
+    },
+    // Camp Hale, Colorado: huts under the snow, a frozen creek, deep firs, and the Rockies over everything
+    mountains() {
+      const creek = z => 2 + Math.sin(z * .03) * 7 + z * .02;
+      const height = (x, z) => {
+        const soft = (fbm(x * .035, z * .035, 3) - .5) * 2.6 - 7 * smooth(40, 120, z), dip = z < 420 ? 2.6 * smooth(6, 2, Math.abs(x - creek(z))) * smooth(16, 40, z) : 0, rise = smooth(270, 1500, z);
+        if (!rise) return soft - dip;
+        const m = crest(x * .0019 + 3.4, z * .0019) * 360 + crest(x * .0049, z * .0049 + 7) * 130 + crest(x * .012 + 5, z * .012) * 46 + fbm(x * .03, z * .03, 3) * 22;
+        return soft + rise * m * (.5 + .75 * smooth(900, 2600, z)) + peak(x, z, 60, 2500, 150, 500);
+      };
+      return {
+        eye: 8, height, shadows: 9, drift: .35, light: [-.84, .36, -.06], ambient: [.5, .62, .86], sunlight: [.82, .7, .5], tint: [.94, .98, 1.04], grain: .25, rich: 1.06,
+        sky: [[30, 84, 168], [104, 162, 222], [212, 228, 240]], haze: [168, 196, 228], fog: 2700, far: 5600, mist: { much: .42, top: 40, low: -8, depth: 620 },
+        clouds: { scale: .8, seed: 61, from: .62, much: .7, toward: -1.4, lit: [255, 253, 250], dark: [176, 194, 220] },
+        cumulus: { lit: [255, 253, 250], dark: [158, 180, 212] }, heaps: [[.14, .07, 120, .48, 13], [.2, .12, 210, .5, 29]],
+        stand: 3, doorHeight: 0,
+        ground(x, z, h, steep) {
+          const off = Math.abs(x - creek(z));
+          if (z < 420 && off < 2.1) return mix([128, 172, 200], [206, 228, 244], smooth(.4, .62, fbm(x * .3, z * .12, 3)));
+          const way = Math.abs(x + 4.5 - Math.sin(z * .05) * 2.5);
+          let snow = mix([224, 233, 248], [253, 253, 255], fbm(x * .06, z * .06, 3));
+          if (z < 130 && (Math.abs(way - .28) < .13 || Math.abs(way - .78) < .13)) snow = times(snow, .8); // ski tracks
+          if (z < 250) return times(snow, .96 + .08 * noise(x * .5, z * 1.6)); // wind ripples
+          const rock = mix([78, 76, 90], [138, 124, 118], fbm(x * .03, z * .08 + h * .06, 4));
+          return mix(snow, rock, smooth(.26, .46, steep + (fbm(x * .022, z * .022, 4) - .5) * .5) * smooth(20, 70, h));
+        },
+        builds: [
+          ...[[-19, 92], [-20, 122], [-22, 156], [23, 106], [25, 140], [28, 178], [at(-376, 92), 92], [at(-236, 104), 104], [at(-96, 94), 94], [at(-300, 140), 140], [at(-150, 146), 146], [at(70, 160), 160], [at(190, 190), 190]].flatMap(([x, z]) => { const s = house(x, z, 13, 9, 3.6, 3.6, 'ridge', [146, 100, 64], [236, 242, 252], { style: 'planks', lit: .85, snowy: true }); s.base = height(x, z) - .4; return [s, chimney(s)]; }),
+          house(at(610, 72), 72, 8, 8, 3.4, 3.8, 'gable', [154, 106, 66], [238, 243, 252], { style: 'planks', lit: .9, snowy: true }),
+        ],
+        things: () => [
+          { kind: 'snowpine', x: at(214, 31), z: 31, h: 15, look: 1 }, { kind: 'snowpine', x: at(280, 44), z: 44, h: 14, look: 2 }, { kind: 'snowpine', x: at(806, 35), z: 35, h: 16 }, { kind: 'snowpine', x: at(742, 52), z: 52, h: 14, look: 1 }, { kind: 'snowpine', x: at(686, 82), z: 82, h: 14, look: 2 }, { kind: 'snowpine', x: at(352, 76), z: 76, h: 13 }, { kind: 'snowpine', x: at(388, 104), z: 104, h: 15, look: 2 },
+          ...[[-436, 46, 15, 0], [-306, 62, 13, 2], [-168, 70, 14, 1], [-44, 48, 15, 2], [22, 62, 14, 1], [118, 96, 14, 0], [236, 84, 15, 2]].map(([p, z, h, look]) => ({ kind: 'snowpine', x: at(p, z), z, h, look })), ...[[-376, 92], [-236, 104], [-96, 94]].map(([p, z]) => ({ kind: 'smoke', x: at(p, z) + 4, z: z - .5, h: 12, y: height(at(p, z), z) + 7, look: 1, shade: 1.05 })), ...[[-262, 56, 0], [-240, 60, 1]].map(([p, z, look]) => ({ kind: 'soldier', x: at(p, z), z, h: 1.85, look })),
+          scatter(62, 1700, -900, 900, 230, 1250, 'snowpine', 8, 15, (x, z) => noise(x * .012, z * .012) > .44 && height(x, z) < 130), scatter(63, 120, -130, 130, 120, 260, 'snowpine', 8, 15, (x, z) => Math.abs(x - creek(z)) > 9 && Math.abs(Math.abs(x) - 22) > 8),
+          fence([[-16, 34], [-7.6, 30], [-5.8, 29]], { color: [112, 82, 58], cap: [244, 248, 255], w: .2 }), fence([[-.8, 29], [9, 32], [22, 40]], { color: [112, 82, 58], cap: [244, 248, 255], w: .2 }),
+          ...[[-19, 92], [-20, 122], [23, 106], [25, 140]].map(([x, z]) => ({ kind: 'smoke', x: x + 4, z: z - .5, h: 12, y: height(x, z) + 7, look: 1, shade: 1.05 })),
+          ...[[-5, 41, 0], [-4, 52, 2], [-3.2, 60, 1]].map(([x, z, look]) => ({ kind: 'soldier', x, z, h: 1.85, look })), { kind: 'sled', x: 5.4, z: 36, h: 1.3 }, { kind: 'colors', x: 12, z: 92, h: 12 },
+          ...[[2.6, 21], [-8.2, 24], [6.8, 24]].map(([x, z], i) => ({ kind: 'rock', x, z, h: 1, look: 3 + i * 4 })),
+          strew(64, 34, 15, 50, 'grass', .25, .5, (x, z) => noise(x * .3, z * .3) > .56, [3]),
+          poles([[14, 46], [13, 72], [13, 104], [14, 146], [16, 200]], 8, [88, 66, 50]),
+        ],
+      };
+    },
+    // Belleau Wood: a path into the mist between the trunks, poppies and ferns at their feet
+    forest() {
+      const path = z => 2.4 + Math.sin(z * .06) * 3.2, rolls = rolling(.02, 8, 25, 140, 71);
+      const height = (x, z) => rolls(x, z) + (fbm(x * .09, z * .09, 3) - .5) * .9 - .35 * smooth(2.6, .6, Math.abs(x - path(z)));
+      return {
+        eye: 5.4, height, blades: true, shadows: 0, light: [-.5, .7, .3], ambient: [.52, .58, .52], sunlight: [.86, .84, .58], tint: [.9, .95, .86], drift: 0, bloom: .42,
+        sky: [[150, 172, 150], [202, 212, 168], [246, 240, 196]], haze: [196, 208, 166], sunhaze: [250, 242, 192], fog: 105, far: 420, sun: [560, 372, [255, 246, 200], .9, 0], glitter: 0,
+        clouds: { scale: 1.4, seed: 72, from: .46, soft: .3, much: .5, toward: 0, lit: [244, 242, 204], dark: [176, 190, 160] },
+        stand: 2,
+        ground(x, z) {
+          const off = Math.abs(x - path(z)) + (noise(x * 1.1, z * .9) - .5) * 1.1, moss = mix([50, 82, 28], [130, 146, 54], fbm(x * .2, z * .2, 3));
+          const leaves = mix([112, 74, 38], [176, 122, 58], noise(x * 5, z * 5)), floor_ = mix(moss, leaves, smooth(.42, .6, fbm(x * .08 + 2, z * .08, 4)));
+          const sunny = smooth(.52, .68, fbm(x * .16 + 7, z * .11, 3)); // light that has found its way down
+          return times(mix(floor_, mix([150, 116, 78], [116, 84, 54], noise(x * 2.4, z * 2)), smooth(1.9, .8, off)), .72 + .75 * sunny);
         },
         things: () => [
-          ...scatter(73, 420, -300, 300, 110, 330, 'tree', 12, 20),
-          ...scatter(74, 190, -130, 130, 40, 190, 'trunk', 16, 26, (x, z) => Math.abs(x) > 4 || z > 90),
-          ...scatter(75, 130, -80, 80, 30, 130, 'bush', 1.2, 2.8),
-          ...scatter(76, 520, -34, 34, 13, 75, 'tuft', .4, 1),
-          ...scatter(77, 130, -26, 26, 16, 60, 'poppies', .5, .9, (x, z) => noise(x * .1, z * .1) > .45),
-          { kind: 'trunk', x: -15, z: 33, h: 24 }, { kind: 'trunk', x: 16, z: 40, h: 26, look: 1, flip: true },
+          scatter(73, 300, -200, 200, 120, 330, 'tree', 13, 21, null, 4), scatter(74, 210, -120, 120, 46, 200, 'trunk', 17, 27, (x, z) => Math.abs(x - path(z)) > 3.6),
+          ...[[258, 24, 22, 0], [352, 37, 24, 1], [700, 27, 24, 2], [792, 36, 23, 0], [640, 46, 25, 1], [440, 58, 24, 2], [170, 40, 24, 1], [806, 33, 25, 1], [950, 42, 24, 2], [1092, 36, 24, 0], [1216, 52, 25, 1], [1352, 38, 24, 2], [1452, 44, 25, 0]].map(([p, z, h, look]) => ({ kind: 'trunk', x: at(p, z), z, h, look })),
+          scatter(75, 150, -80, 80, 26, 130, 'bush', 1.1, 2.6, (x, z) => Math.abs(x - path(z)) > 2.8), strew(78, 330, 10, 70, 'fern', .6, 1.25, (x, z) => Math.abs(x - path(z)) > 1.9 && noise(x * .22, z * .2) > .4),
+          strew(76, 900, 9, 60, 'grass', .3, .75, (x, z) => Math.abs(x - path(z)) > 1.5, [0, 0, 1]), strew(77, 360, 10, 50, 'flowers', .45, .8, (x, z) => Math.abs(x - path(z)) > 1.6 && noise(x * .17, z * .15) > .47, [1, 1, 1, 0]),
+          // a fallen trunk, moss-covered, and a stretch of old trench wall
+          bar([-6.5, .5, 22], [-1.4, .42, 26], 1, [96, 82, 58], { w2: .8 }), ...Array.from({ length: 16 }, (_, i) => { const t = (i + .5) / 16; return { kind: i % 3 ? 'grass' : 'fern', x: -6.5 + 5 * t, z: 21.9 + 4 * t, y: .8 - .1 * t + height(-6.5 + 5 * t, 22 + 4 * t), h: .28 + (i * 7 % 5) * .05, look: 0 }; }), bar([-1.5, .42, 26], [-1.35, .42, 26], .72, [176, 140, 92]),
+          ...[[8.2, 30], [10.6, 31], [9.4, 30.4]].map(([x, z], i) => ({ kind: 'sandbags', x, z, h: i === 2 ? 1 : 1.5, y: i === 2 ? height(x, z) + 1.25 : undefined })),
+          ...[[-3.6, 14, .6], [6, 15.5, .8], [5.1, 24, .7], [-.5, 33, .8]].map(([x, z, h], i) => ({ kind: 'rock', x, z, h, look: i % 3 })),
         ],
-        after(g, leaf) {
-          for (let i = 0; i < 150; i++) { // the canopy overhead, thinning toward the middle distance
-            const y = leaf() ** 1.7 * 300 - 10, high = clamp(1 - y / 300);
-            foliage(g, leaf, leaf() * W, y, 34 + leaf() * 26, 20 + leaf() * 14, 60 + high * 50, 4.6, mix([70, 92, 56], [18, 34, 14], high), mix([168, 182, 118], [96, 124, 52], high));
+        after(g, leaf, { x: x0, y: y0, w, h }) {
+          for (let i = 0; i < w * .17; i++) { // the canopy overhead, thinning toward the middle distance
+            const y = leaf() ** 1.8 * 320 - 10, high = clamp(1 - y / 320);
+            foliage(g, leaf, x0 + leaf() * w, y, 34 + leaf() * 26, 20 + leaf() * 14, 80 + high * 60, 3.2, mix([92, 118, 62], [22, 42, 16], high), mix([206, 218, 130], [124, 156, 60], high));
           }
-          for (let i = 0; i < 5; i++) { // shafts of light through the canopy
-            const x = 180 + i * 170;
-            g.fillStyle = grad(g, x, 0, x - 220, 700, 'rgba(255,240,190,.17)', 'rgba(255,240,190,0)');
-            g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 46 + i * 7, 0); g.lineTo(x - 180, 760); g.lineTo(x - 290, 760); g.fill();
+          const soft = canvas(Math.ceil(w / 8), Math.ceil(h / 8)), s = soft.getContext('2d'); s.scale(soft.width / w, soft.height / h); s.translate(-x0, -y0);
+          for (const from of [560, 900, 1260]) for (let i = 0; i < 9; i++) { // shafts of light through the canopy, fanning from the sun: drawn small, so that they come out soft
+            const x = from + (i - 4) * 46 + leaf() * 30, k = (x - from) * .9 - 110, w = 16 + leaf() * 30;
+            s.fillStyle = grad(s, x, 180, x + k, 860, 'rgba(255,246,196,0)', 'rgba(255,246,196,.24)', 'rgba(255,240,186,.13)', 'rgba(255,240,186,0)');
+            s.beginPath(); s.moveTo(x, 180); s.lineTo(x + w * .6, 180); s.lineTo(x + k + w * 2.4, 860); s.lineTo(x + k - w, 860); s.fill();
           }
+          g.drawImage(soft, x0, y0, w, h);
+          for (let i = 0; i < w * .14; i++) disc(g, x0 + leaf() * w, 380 + leaf() * 440, 1 + leaf() * 1.4, 1 + leaf() * 1.4, `rgba(255,250,206,${.2 + leaf() * .5})`);
         },
       };
     },
-    // the Solomons: white sand, clear shallows, palms and a green island
+    // the Solomons: palms, an outrigger and a jetty, clear shallows over a reef, and green islands
     lagoon() {
-      const shore = x => 46 + (fbm(x * .03, 3, 3) - .5) * 22;
+      const shore = x => 47 + (fbm(x * .03, 3, 3) - .5) * 20 - x * .22;
       const height = (x, z) => {
-        const beach = (shore(x) - z) * .09;
-        const isle = peak(x, z, 190, 1000, 190, 170) * (.6 + .8 * fbm(x * .012, z * .012, 4)) + peak(x, z, -520, 1900, 210, 330) * (.6 + .8 * fbm(x * .008, z * .008, 4));
-        return Math.max(isle - 3, Math.min(1.6, beach));
+        const beach = (shore(x) - z) * .085 + (fbm(x * .16, z * .16, 3) - .5) * .5 * smooth(2, 12, shore(x) - z);
+        const isle = peak(x, z, 60, 1150, 190, 150) * (.55 + .9 * fbm(x * .012, z * .012, 4)) + peak(x, z, 210, 1300, 150, 130) * (.6 + .8 * fbm(x * .012, z * .012, 4)) + peak(x, z, -330, 1900, 230, 260) * (.6 + .8 * fbm(x * .008, z * .008, 4)) + peak(x, z, 700, 2700, 300, 520) + (peak(x, z, -520, 1250, 190, 170) + peak(x, z, -1330, 1500, 250, 270)) * (.55 + .9 * fbm(x * .011, z * .011, 4)) + peak(x, z, -60, 560, 9, 30);
+        return Math.max(isle - 4, Math.min(1.7, beach));
       };
+      const jetty = Array.from({ length: 36 }, (_, i) => ({ thin: true, x: at(560, 50) + i * .255, z: 42 + i * 1.5, w: 3.2, d: 1.52, h: 1.05, base: .15, style: 'planks', color: [206, 172, 128], glass: false }));
       return {
-        eye: 9, height, sea: 0, shadows: 6, light: [-.45, .75, -.4], ambient: [.6, .68, .76], sunlight: [.76, .7, .56], tint: [1.02, 1, .94],
-        sky: [[34, 116, 206], [92, 174, 232], [190, 230, 244]], haze: [156, 204, 230], fog: 2600, far: 4200,
-        sun: [790, 120, [255, 250, 220], .45, 0],
-        clouds: { scale: 1.15, seed: 81, from: .53, toward: 1.2, lit: [255, 253, 246], dark: [150, 176, 206] },
+        eye: 7, height, sea: 0, shadows: 6, light: [-.66, .62, -.12], ambient: [.56, .66, .76], sunlight: [.94, .84, .62], tint: [1.03, 1, .92], rich: 1.18, grain: .5,
+        sky: [[22, 104, 204], [88, 172, 234], [204, 236, 244]], haze: [170, 212, 234], fog: 2300, far: 4200,
+        sun: [700, 120, [255, 250, 220], .35, 0], glitter: .7, chop: .9,
+        clouds: { scale: 1.15, seed: 81, from: .6, much: .6, toward: 1.2, lit: [255, 254, 250], dark: [172, 194, 218] },
+        cumulus: { lit: [255, 254, 248], dark: [146, 176, 208] }, heaps: [[.03, .075, 80, .66, 2], [.06, .13, 150, .62, 17], [.16, .18, 250, .5, 41]],
+        doorHeight: 1, stand: 0,
         ground(x, z, h) {
-          if (z > 300) return mix([24, 66, 32], [74, 122, 48], fbm(x * .07, z * .07, 4)); // jungle
-          return mix(mix([238, 218, 168], [214, 188, 138], fbm(x * .3, z * .3, 3)), [160, 136, 96], smooth(.35, .05, h));
+          if (z > 300) return times(mix([22, 70, 34], [104, 148, 52], smooth(.3, .7, fbm(x * .05, z * .05, 4))), .5 + .5 * noise(x * .11, z * .11) + .5 * noise(x * .5, z * .3)); // jungle
+          const dry = mix([250, 232, 190], [226, 202, 154], fbm(x * .3, z * .3, 3));
+          const ripple = 1 + .09 * Math.sin(z * 2.2 + fbm(x * .5, z * .3, 2) * 7) * clamp(40 / z), tide = smooth(.16, .02, Math.abs(h - .62 - noise(x * .2, 4) * .2));
+          return mix(times(mix(dry, [176, 146, 104], smooth(.34, .04, h)), ripple), [128, 104, 62], tide * .45 * noise(x * 3, z * 3)); // wrack along the tide line
         },
         water(x, z) {
-          const out = clamp((z - shore(x)) / 150), reef = smooth(.55, .7, fbm(x * .05, z * .05, 4)) * (1 - out);
-          return mix(mix(mix([128, 214, 196], [20, 156, 170], smooth(0, .25, out)), [10, 62, 120], smooth(.25, 1, out)), [44, 96, 84], reef);
+          const out = clamp((z - shore(x)) / 190), reef = smooth(.5, .66, fbm(x * .045, z * .045, 4)) * (1 - out) * smooth(.02, .12, out), net = (1 - Math.abs(2 * noise(x * .7 + noise(x, z) * 1.5, z * .5) - 1)) ** 5 * clamp(1 - out * 3);
+          return mix(mix(mix([176, 238, 216], [34, 184, 190], smooth(0, .2, out)), [10, 74, 140], smooth(.2, 1, out)), [44, 112, 98], reef).map(c => c + net * 46);
         },
-        foam: (x, z) => clamp((1 - Math.abs(z - shore(x) - 1.2 - noise(x * .2, 2) * 2) / 1.6) * fbm(x * .9, z * .9, 3) * 1.6),
+        foam: (x, z) => { const d = z - shore(x), lap = (c, w, k) => clamp(1 - Math.abs(d - c - noise(x * .2, c) * 2.4) / w) * k; return (lap(.9, 1, 1.5) + lap(6, .8, .8) + lap(118, 6, 1.1)) * (.25 + fbm(x * .8, z * .8, 3)); },
+        builds: [...jetty, ...[[-330, 47], [-196, 51], [-84, 47]].map(([p, z]) => house(at(p, z), z, 7, 5, 3, 3, 'ridge', [196, 158, 104], [186, 160, 104], { style: 'planks' }))],
         things: () => [
-          { kind: 'palm', x: -10, z: 36, h: 13 }, { kind: 'palm', x: -27, z: 40, h: 15, look: 1, flip: true }, { kind: 'palm', x: 11, z: 38, h: 12, look: 2 },
-          { kind: 'palm', x: -44, z: 39, h: 12, look: 2 }, { kind: 'palm', x: 30, z: 42, h: 14, look: 1, flip: true },
-          ...scatter(82, 26, -60, 60, 16, 30, 'bush', .8, 2, x => Math.abs(x) > 9),
-          { kind: 'jet', x: 0, z: 9999, h: 0 },
+          ...[[236, 29, 13, 0], [330, 37, 12.5, 2], [792, 27, 13, 1], [726, 34, 12, 0], [170, 33, 14, 1]].map(([p, z, h, look]) => ({ kind: 'palm', x: at(p, z), z, h, look })),
+          jetty.filter((d, i) => i % 4 === 0).flatMap((d, i) => [-1, 1].map(k => bar([d.x + k * 1.55, -1.4, d.z + .2], [d.x + k * 1.55, i % 2 ? 1.5 : 2.3, d.z + .2], .26, [122, 94, 66], { fixed: true }))), bar([at(560, 50) - 1.55, 2.1, 42.2], [at(560, 50) + 6.6, 2.1, 90.2], .06, [210, 190, 150], { fixed: true }),
+          ...[[-430, 40, 13, 0], [-262, 44, 14, 2], [-136, 42, 12.5, 1], [-40, 38, 13, 0], [52, 40, 15, 1], [150, 46, 16.5, 2]].map(([p, z, h, look]) => ({ kind: 'palm', x: at(p, z), z, h, look })), { kind: 'canoe', x: at(-260, 34), z: 34, h: 2 }, { kind: 'corsair', x: at(-395, 50), z: 50, h: 4.2 }, { kind: 'sailboat', x: at(-120, 260), z: 260, h: 11 }, { kind: 'corsair', x: at(120, 260), z: 260, h: 6, y: 62 },
+          { kind: 'canoe', x: at(440, 36), z: 36, h: 2, flip: true }, { kind: 'canoe', x: at(524, 92), z: 92, h: 2 }, { kind: 'corsair', x: at(712, 300), z: 300, h: 6, y: 41 }, { kind: 'corsair', x: at(640, 360), z: 360, h: 6, y: 52 },
+          { kind: 'sailboat', x: at(470, 250), z: 250, h: 11 }, { kind: 'sailboat', x: at(628, 420), z: 420, h: 11, flip: true }, { kind: 'destroyer', x: at(352, 800), z: 800, h: 24 },
+          scatter(83, 46, -100, -24, 530, 590, 'palm', 9, 15, (x, z) => height(x, z) > .4), scatter(84, 240, -60, 320, 1000, 1180, 'palm', 11, 17, (x, z) => between(height(x, z), .3, 22)),
+          strew(82, 46, 12, 34, 'bush', .7, 1.7, (x, z) => Math.abs(x / z) > .24 && shore(x) - z > 6), strew(85, 90, 11, 32, 'grass', .4, .9, (x, z) => Math.abs(x / z + .02) > .16 && shore(x) - z > 7, [0, 1]), strew(86, 34, 12, 40, 'rock', .18, .5, (x, z) => shore(x) - z > 1),
+          bar([-3.6, .18, 21], [-.6, .3, 22.6], .34, [190, 172, 144], { w2: .2 }), bar([-1.9, .24, 21.8], [-1.3, .9, 22.6], .14, [190, 172, 144]), { kind: 'crate', x: 4, z: 24, h: 1.05 }, { kind: 'barrel', x: 5.3, z: 24.4, h: 1.1, look: 2 },
+          ...[[404, 372, 120], [436, 384, 140], [492, 366, 130], [590, 380, 120]].map(([p, r, z]) => ({ kind: 'gull', x: at(p, z), z, h: .9, y: 7 + (HOR - r) / F * z })),
         ],
       };
     },
-    // open ocean from a flight deck: the swell, a carrier in company and a jet going over
+    // from the edge of a flight deck: a carrier and her escorts under tall cloud, and a pair of jets going over
     sea() {
+      const edge = 13.4;
       return {
-        eye: 18, height: () => -5, sea: 0, light: [-.5, .6, -.5], ambient: [.62, .68, .78], sunlight: [.6, .56, .48], tint: [.96, .98, 1.02],
-        sky: [[56, 112, 178], [122, 166, 208], [212, 224, 230]], haze: [170, 192, 210], fog: 2600, far: 4600,
-        sun: [270, 230, [255, 244, 214], .55, 0],
-        clouds: { scale: 1, seed: 91, from: .5, toward: -1, lit: [250, 250, 248], dark: [126, 144, 170] },
-        ground: () => [40, 60, 80], water: (x, z) => mix([14, 42, 66], [28, 76, 100], fbm(x * .015, z * .03, 3)),
-        foam: (x, z) => clamp((noise(x * .13, z * .34) * noise(x * .4 + 3, z * .9) - .52) * 5) * clamp(300 / z),
-        things: () => [{ kind: 'carrier', x: -80, z: 500, h: 52, y: -5 }, { kind: 'jet', x: 26, z: 150, h: 7, y: 33 }, { kind: 'jet', x: 52, z: 230, h: 7, y: 39, look: 1 }],
+        eye: 16, height: (x, z) => (z < edge ? 10.6 : -5), sea: 0, light: [-.7, .5, -.1], ambient: [.58, .66, .78], sunlight: [.78, .7, .56], tint: [.97, .99, 1.02], grain: .5,
+        sky: [[40, 98, 172], [116, 168, 214], [226, 232, 230]], haze: [178, 200, 218], sunhaze: [244, 236, 214], fog: 2400, far: 4600,
+        sun: [452, 250, [255, 246, 218], .6, 0], chop: 1.25, bloom: .34,
+        clouds: { scale: 1, seed: 91, from: .55, much: .7, toward: -1, lit: [254, 253, 250], dark: [150, 166, 190] },
+        cumulus: { lit: [255, 252, 244], dark: [132, 152, 182] }, heaps: [[.012, .06, 70, .7, 6], [.03, .12, 140, .66, 21], [.09, .17, 240, .6, 37]],
+        ground(x, z) { // the deck, its painted edge, and the gutter beyond
+          if (z > edge - .55) return [58, 64, 72];
+          if (z > edge - 1.15) return (x * 1.15 + z * .6 + 50) % 1 < .5 ? [226, 186, 52] : [34, 36, 40];
+          const seam = (x + 30) % 2.4 < .05 || z % 2.4 < .05, pad = Math.hypot((x + 31.2) % 2.4 - 1.2, z % 2.4 - 1.2) < .09;
+          return times([92, 98, 106], (.8 + .4 * fbm(x * .8, z * .8, 4)) * (seam ? .66 : pad ? .4 : 1));
+        },
+        water: (x, z) => mix([8, 40, 70], [26, 92, 122], fbm(x * .015, z * .03, 3)),
+        foam: (x, z) => clamp((noise(x * .13, z * .34) * noise(x * .4 + 3, z * .9) - .5) * 5) * clamp(340 / z) + clamp(1 - Math.abs(x + 92 - (z - 470) * .1) / (8 + Math.max(0, 520 - z) * .05)) * (z < 540 && z > 250 ? .5 * noise(x * .2, z * .3) : 0),
+        things: () => [
+          { kind: 'carrier', x: at(560, 520), z: 520, h: 50, y: -5, flip: false }, { kind: 'destroyer', x: at(716, 380), z: 380, h: 30, y: -3 }, { kind: 'destroyer', x: at(394, 820), z: 820, h: 32, y: -3 }, { kind: 'destroyer', x: at(660, 1500), z: 1500, h: 36, y: -3 }, { kind: 'carrier', x: at(318, 1900), z: 1900, h: 56, y: -5 },
+          { kind: 'destroyer', x: at(878, 640), z: 640, h: 31, y: -3 }, { kind: 'carrier', x: at(1262, 560), z: 560, h: 50, y: -5, flip: true }, { kind: 'destroyer', x: at(1420, 400), z: 400, h: 30, y: -3, flip: true }, { kind: 'destroyer', x: at(1120, 1000), z: 1000, h: 32, y: -3 }, { kind: 'jet', x: at(1330, 200), z: 200, h: 6.6, y: 36 }, ...[[930, 300, 120], [960, 312, 130], [1190, 410, 110], [1215, 396, 120]].map(([p, r, z]) => ({ kind: 'gull', x: at(p, z), z, h: 1.1, y: 16 + (HOR - r) / F * z })),
+          { kind: 'jet', x: at(640, 150), z: 150, h: 6.6, y: 32 }, { kind: 'jet', x: at(704, 190), z: 190, h: 6.6, y: 33 }, { kind: 'jet', x: at(530, 420), z: 420, h: 7, y: 49 },
+          ...[[368, 420, 90], [402, 404, 110], [492, 430, 100], [596, 414, 120], [450, 380, 130]].map(([p, r, z]) => ({ kind: 'gull', x: at(p, z), z, h: 1.1, y: 16 + (HOR - r) / F * z })),
+        ],
         after(g) {
-          for (const [x, y] of [[320, 350], [383, 346]]) { // the trails behind the jets
-            g.strokeStyle = grad(g, x, y, 1024, y - 46, 'rgba(255,255,255,.75)', 'rgba(255,255,255,0)'); g.lineWidth = 3;
-            g.beginPath(); g.moveTo(x + 24, y - 2); g.lineTo(1024, y - 46); g.stroke();
+          for (const [x, y] of [[664, 382], [724, 394]]) { // the trails behind the jets
+            g.strokeStyle = grad(g, x, y, 1024, y - 40, 'rgba(255,255,255,.7)', 'rgba(255,255,255,0)'); g.lineWidth = 2.4;
+            g.beginPath(); g.moveTo(x, y); g.lineTo(1024, y - 40); g.stroke();
           }
         },
       };
     },
-    // a Seabee job on a coral island: graded earth, a hut going up and the dozer
+    // a Seabee job on a coral island: a graded road down to the landing, a hut going up, a crane and the dozer
     worksite() {
-      const height = (x, z) => peak(x, z, -600, 1700, 230, 420) * (.6 + .8 * fbm(x * .008, z * .008, 4)) + (z > 260 && z < 1100 ? -4 : 0) + rolling(.04, 3, 30, 90, 101)(x, z) * (z < 260 ? 1 : 0);
+      const beach = x => 205 + (fbm(x * .012, 2, 3) - .5) * 60;
+      const height = (x, z) => {
+        const isle = peak(x, z, -250, 1700, 250, 380) * (.55 + .9 * fbm(x * .008, z * .008, 4)) + peak(x, z, 330, 2300, 190, 460) * .9 + (peak(x, z, -800, 1600, 230, 260) + peak(x, z, -1800, 2100, 250, 420)) * (.6 + .8 * fbm(x * .008, z * .008, 4));
+        return z > 380 ? Math.max(-8, isle - 6) : Math.min((beach(x) - z) * .07, -5 * smooth(60, 190, z)) * smooth(60, 130, z) + (fbm(x * .05, z * .05, 3) - .5) * 1.6 * smooth(20, 50, z) + (z > beach(x) ? -3 : 0);
+      };
+      const road = z => 1.2 + Math.sin(z * .034) * 5.4 * smooth(10, 60, z);
       return {
-        eye: 10, height, sea: -1.5, shadows: 6, light: [.55, .66, -.4], ambient: [.6, .63, .72], sunlight: [.82, .72, .52], tint: [1.02, .98, .9],
-        sky: [[54, 126, 208], [122, 182, 230], [236, 228, 196]], haze: [180, 204, 218], fog: 2000, far: 4200,
-        clouds: { scale: 1, seed: 102, from: .56, toward: 1.2, lit: [255, 248, 232], dark: [164, 172, 192] },
-        water: (x, z) => mix([30, 150, 164], [12, 70, 122], clamp((z - 260) / 600)),
+        eye: 7, height, sea: -5.6, shadows: 6, drift: .25, blades: false, light: [-.7, .52, -.16], ambient: [.54, .6, .72], sunlight: [1, .86, .58], tint: [1.03, .99, .9],
+        sky: [[38, 112, 204], [112, 178, 230], [234, 234, 212]], haze: [184, 208, 224], fog: 2000, far: 4200, rich: 1.14,
+        clouds: { scale: 1, seed: 102, from: .6, much: .6, toward: 1.2, lit: [255, 252, 240], dark: [180, 188, 206] },
+        cumulus: { lit: [255, 252, 240], dark: [152, 168, 196] }, heaps: [[.03, .07, 80, .64, 8], [.07, .12, 150, .6, 26], [.16, .17, 240, .5, 44]],
+        water: (x, z) => mix(mix([150, 226, 206], [26, 158, 172], smooth(0, .25, clamp((z - beach(x)) / 260))), [12, 78, 136], smooth(.2, 1, clamp((z - beach(x)) / 420))),
+        foam: (x, z) => clamp(1 - Math.abs(z - beach(x) + 2 - noise(x * .1, 2) * 9) / 5) * fbm(x * .3, z * .3, 3) * 1.6, stand: 1,
         ground(x, z, h) {
-          if (z > 1000) return mix([30, 72, 34], [80, 118, 50], fbm(x * .06, z * .06, 4));
-          let c = mix([212, 180, 128], [182, 142, 96], fbm(x * .09, z * .09, 4));
-          const track = x + Math.sin(z * .05) * 7;
-          if ((Math.abs(track - 2) < .7 || Math.abs(track + 2) < .7) && Math.sin(z * 4) > -.3) c = times(c, .72);
-          return z > 190 ? mix([64, 100, 44], c, smooth(.5, .62, fbm(x * .05, z * .05, 3))) : c;
+          if (z > 700) return times(mix([26, 72, 34], [100, 140, 54], fbm(x * .05, z * .05, 4)), .52 + .5 * noise(x * .09, z * .09) + .44 * noise(x * .42, z * .26));
+          const off = Math.abs(x - road(z)), dirt = mix([222, 182, 126], [184, 134, 86], fbm(x * .1, z * .1, 4));
+          let c = mix(dirt, [122, 134, 62], smooth(.5, .62, fbm(x * .07 + 6, z * .05, 4)) * smooth(5, 9, off) * .85);
+          if (off < 4.4) { c = mix(mix([238, 210, 164], [206, 170, 122], noise(x * 1.9, z * 1.5) * .6 + noise(x * 7, z * 6) * .4), c, smooth(3.5, 4.4, off + (noise(x, z * .6) - .5) * .9)); if (Math.abs(off - 1.5) < .5) c = times(c, .78 + .16 * (Math.sin(z * 5.5) > 0 ? 1 : 0)); } // crawler tracks
+          return z > beach(x) - 26 ? mix(c, [248, 230, 190], smooth(beach(x) - 26, beach(x) - 12, z)) : c;
         },
-        builds: [{ x: -27, z: 96, w: 12, d: 20, h: 5.4, roof: 'arch', color: [146, 156, 148], style: 'metal' }, { x: -44, z: 110, w: 12, d: 20, h: 5.4, roof: 'arch', color: [128, 138, 118], style: 'metal' },
-          house(27, 108, 8, 7, 3.6, 2, 'gable', [186, 146, 96], [124, 110, 92], { style: 'plaster' })],
+        builds: [...[[-380, 70], [-262, 76], [-140, 70], [-330, 112], [-60, 104], [60, 128], [206, 140]].map(([p, z]) => ({ x: at(p, z), z, w: 11, d: 20, h: 5.2, roof: 'arch', color: [150, 160, 146], style: 'metal' })), { x: -17, z: 62, w: 11, d: 20, h: 5.2, roof: 'arch', color: [158, 168, 156], style: 'metal' }, { x: -19, z: 94, w: 11, d: 20, h: 5.2, roof: 'arch', color: [142, 152, 128], style: 'metal' }, { x: -21, z: 126, w: 11, d: 20, h: 5.2, roof: 'arch', color: [152, 160, 150], style: 'metal' },
+          house(25, 104, 9, 8, 3.6, 2.2, 'gable', [196, 156, 104], [138, 122, 100], { style: 'planks' }), { x: 12.8, z: 34, w: 5, d: 2.2, h: 1.2, style: 'planks', color: [206, 164, 104], glass: false }, { x: 12.2, z: 34.4, w: 3.4, d: 1.6, h: 1.9, style: 'planks', color: [196, 152, 94], glass: false }],
         things: () => [
-          { kind: 'dozer', x: -8, z: 46, h: 5 }, { kind: 'ribs', x: 11, z: 70, h: 7 }, { kind: 'truck', x: 24, z: 62, h: 3.6, flip: true },
-          ...scatter(103, 130, -200, 200, 150, 258, 'palm', 9, 14), ...scatter(104, 90, -90, 90, 90, 200, 'bush', 1.2, 2.6, x => Math.abs(x) > 16),
-          { kind: 'palm', x: -30, z: 58, h: 13, look: 1 }, { kind: 'palm', x: 34, z: 66, h: 14, flip: true },
-          ...scatter(105, 120, -30, 30, 14, 40, 'tuft', .25, .6, x => Math.abs(x) > 8),
+          ...[[-440, 46, 13, 1], [-204, 54, 13, 0], [-46, 48, 14, 2], [30, 60, 15, 1], [176, 72, 17, 0]].map(([p, z, h, look]) => ({ kind: 'palm', x: at(p, z), z, h, look })), { kind: 'tower', x: at(118, 118), z: 118, h: 20 }, { kind: 'truck', x: at(-300, 50), z: 50, h: 3 }, { kind: 'jeep', x: at(-110, 44), z: 44, h: 1.9 }, { kind: 'lst', x: at(-200, 300), z: 300, h: 22, y: -6.4 }, ...[[-250, 46, 0], [-238, 47, 1], [-90, 52, 2]].map(([p, z, look]) => ({ kind: 'soldier', x: at(p, z), z, h: 1.85, look })),
+          { kind: 'dozer', x: at(430, 41), z: 41, h: 3.9 }, { kind: 'ribs', x: at(668, 62), z: 62, h: 6.4 }, { kind: 'crane', x: at(600, 84), z: 84, h: 17 }, { kind: 'truck', x: road(66), z: 66, h: 3, flip: true }, { kind: 'truck', x: road(128) + 1, z: 128, h: 3 }, { kind: 'jeep', x: at(716, 36), z: 36, h: 1.9, flip: true },
+          ...[[-7.6, 37, 0], [1.2, 47, 1], [9, 57, 2], [7.2, 60, 0], [12, 59, 1], [6, 79, 2], [-4.6, 72, 1]].map(([x, z, look]) => ({ kind: 'soldier', x, z, h: 1.85, look })),
+          { kind: 'lst', x: at(500, 236), z: 236, h: 22, y: -6.4 }, { kind: 'lst', x: at(640, 420), z: 420, h: 26, y: -6.4, flip: true }, { kind: 'destroyer', x: at(400, 900), z: 900, h: 27 }, { kind: 'carrier', x: at(706, 1500), z: 1500, h: 40, y: -9 },
+          ...[[238, 31, 13, 1], [786, 30, 13.5, 0], [322, 52, 12, 2], [828, 44, 14, 1], [744, 70, 13, 2]].map(([p, z, h, look]) => ({ kind: 'palm', x: at(p, z), z, h, look })),
+          scatter(103, 150, -210, 210, 120, 195, 'palm', 9, 14, (x, z) => Math.abs(x - road(z)) > 11 && z < beach(x) - 8 && Math.abs(x + 20) > 7), scatter(104, 120, -90, 90, 50, 180, 'bush', 1.1, 2.6, (x, z) => Math.abs(x - road(z)) > 7.5 && Math.abs(x + 19) > 7),
+          ...[[-8.8, 26, 0], [-7.9, 26.5, 1], [-8.5, 24.8, 0], [-9.8, 26.6, 2]].map(([x, z, look]) => ({ kind: 'barrel', x, z, h: 1.15, look })), { kind: 'crate', x: 8.6, z: 26, h: 1.2 }, { kind: 'crate', x: 7.4, z: 27, h: 1.1 }, { kind: 'crate', x: 8.2, z: 26.6, h: 1, y: 1.2 },
+          poles([[-9.6, 48], [-10.4, 76], [-11, 110], [-12, 150]], 8, [112, 88, 62]), strew(105, 420, 12, 60, 'grass', .25, .65, (x, z) => Math.abs(x - road(z)) > 4.8 && noise(x * .2, z * .2) > .42, [1, 2, 0]), strew(106, 60, 12, 46, 'rock', .2, .55, (x, z) => Math.abs(x - road(z)) > 4),
+          { kind: 'colors', x: -9, z: 58, h: 10 }, ...[[440, 366, 150], [470, 376, 160], [560, 360, 150]].map(([p, r, z]) => ({ kind: 'gull', x: at(p, z), z, h: 1, y: 7 + (HOR - r) / F * z })),
         ],
       };
     },
-    // Greenland by night: bergs on black water under the northern lights, a cutter standing by
+    // Greenland by night: the northern lights over a glacier front, bergs on black water, a cutter standing by
     ice() {
-      const bergs = [[-120, 420, 46, 48], [-80, 440, 22, 30], [70, 300, 24, 30], [190, 640, 70, 90], [-300, 900, 90, 130], [16, 1100, 60, 90], [330, 1400, 120, 200]];
+      const shore = x => 33 + (fbm(x * .06, 1, 3) - .5) * 15 + x * .2;
+      const bergs = [[-96, 430, 40, 52], [-58, 455, 20, 30], [74, 330, 27, 32], [104, 352, 15, 26], [200, 640, 66, 84], [-10, 900, 34, 60], [225, 520, 52, 54], [286, 400, 38, 46], [470, 540, 58, 70], [398, 372, 24, 34]];
       const height = (x, z) => {
-        let h = z < 40 ? Math.min(1.5, (34 + (fbm(x * .06, 1, 3) - .5) * 14 - z) * .14) : -4;
+        let h = z < 60 ? Math.min(1.7, (shore(x) - z) * .13) + (fbm(x * .14, z * .14, 3) - .5) * .7 * smooth(shore(x), shore(x) - 10, z) : -4;
+        if (z > 60 && z < 250) { const f = fbm(x * .09, z * .09, 3); if (f > .635) h = .35 + (f - .635) * 3; } // pans of drifting ice
         for (const [bx, bz, high, wide] of bergs) {
-          const d = Math.hypot(x - bx, (z - bz) * 1.4) / wide + (fbm(x * .045 + bx, z * .045, 4) - .5) * .9;
-          if (d < 1) h = Math.max(h, high * Math.min(1, (1 - d) * 3.2) * (.45 + .55 * (1 - Math.abs(2 * noise(x * .07, z * .07) - 1))));
+          const d = Math.hypot(x - bx, (z - bz) * 1.3) / wide + (fbm(x * .05 + bx, z * .05, 4) - .5) * .8;
+          if (d < 1) h = Math.max(h, high * Math.min(1, (1 - d) * 2.6) * (.4 + .7 * crest(x * .035 + bx, z * .035)) + (fbm(x * .2, z * .2, 3) - .5) * 5);
         }
+        if (z > 1250) h = Math.max(h, smooth(1250, 1290, z + (noise(x * .02, 5) - .5) * 60) * (34 + 30 * fbm(x * .01, 7, 3)) - 4 + smooth(1400, 2500, z) * (crest(x * .0021 + 2, z * .0021) * 330 + crest(x * .006, z * .006) * 90) - 2);
         return h;
       };
       return {
-        eye: 11, height, sea: 0, night: true, shadows: 3, light: [-.65, .5, -.4], ambient: [.26, .38, .56], sunlight: [.6, .7, .86], tint: [.5, .6, .78],
-        sky: [[5, 9, 26], [12, 30, 58], [38, 74, 102]], haze: [30, 58, 86], fog: 2400, far: 2600,
-        ground(x, z, h, steep) { return mix(mix([214, 232, 248], [128, 190, 222], smooth(.4, .8, steep)), [240, 248, 255], fbm(x * .2, z * .2, 3) * .5); },
-        water: (x, z) => mix([4, 14, 28], [8, 30, 48], fbm(x * .02, z * .04, 3)),
-        things: () => [{ kind: 'cutter', x: 2, z: 190, h: 20, y: -2, glow: true }],
+        eye: 7, height, sea: 0, night: true, shadows: 4, light: [-.72, .44, -.1], ambient: [.24, .4, .56], sunlight: [.6, .74, .92], tint: [.5, .62, .82], grain: .35, flat: false, rich: 1.14, bloom: .46, punch: .35,
+        aurora: [[.05, 3.1, [70, 255, 160], 1.15], [.13, 8.7, [84, 236, 200], .8], [.2, 15.3, [90, 190, 255], .6]],
+        sky: [[4, 8, 26], [10, 28, 60], [34, 78, 104]], haze: [30, 66, 94], fog: 2100, far: 3000, mist: { much: .4, top: 16, low: 0, depth: 700 }, chop: .8, doorHeight: 1,
+        ground(x, z, h, steep) {
+          const layers = .88 + .2 * noise(h * .5 + x * .01, 3), blue = mix([196, 226, 246], [82, 160, 212], smooth(.3, .78, steep));
+          return times(mix(blue, [244, 250, 255], fbm(x * .2, z * .2, 3) * .5), z > 60 ? layers : 1);
+        },
+        builds: [house(at(1214, 33), 33, 6.4, 4.4, 2.9, 2.4, 'gable', [150, 104, 70], [226, 236, 250], { style: 'planks', lit: 1, snowy: true })],
+        water: (x, z) => mix([3, 14, 28], [8, 34, 52], fbm(x * .02, z * .04, 3)),
+        things: () => [
+          { kind: 'cutter', x: at(578, 175), z: 175, h: 21, y: -1.6, glow: true, flip: false },
+          ...[[541, 14.5], [560, 9.6], [578, 9.6], [596, 7], [612, 16.5], [546, 5.4], [628, 5.4]].map(([p, y]) => lamp(at(p, 174), 174, y, [255, 190, 100], 3.6, { much: .5, shimmer: .3 })),
+          // the landing: a post with a lantern, a sled, stores and the dory's rail
+          bar([-4.4, 0, 21], [-4.4, 3, 21], .2, [96, 76, 60]), bar([-4.4, 2.8, 21], [-3.5, 2.9, 21], .11, [96, 76, 60]), bar([-3.5, 2.3, 21], [-3.5, 2.7, 21], .26, [255, 224, 150], { glow: true }), lamp(-3.5, 21, 2.5, [255, 176, 86], 3.2, { much: .8 }),
+          bar([5.6, 0, 23], [5.6, 2.8, 23], .2, [96, 76, 60]), bar([5.6, 2.6, 23], [4.8, 2.7, 23], .11, [96, 76, 60]), bar([4.8, 2.1, 23], [4.8, 2.5, 23], .26, [255, 224, 150], { glow: true }), lamp(4.8, 23, 2.3, [255, 176, 86], 3.2, { much: .8 }),
+          bar([at(1120, 33), 0, 33], [at(1120, 33), 11, 33], .2, [96, 84, 80], { w2: .1 }), ...[3.5, 7].map(y => bar([at(1120, 33) - 1.2, y, 33], [at(1120, 33) + 1.2, y, 33], .08, [96, 84, 80])), lamp(at(1120, 33), 33, 11, [255, 90, 70], 2.4, { much: .7 }), lamp(at(1214, 32.5) - .2, 32.5, 1.5, [255, 176, 86], 3.4, { much: .55 }),
+          ...[[1306, 32, 2], [1322, 32.4, 0], [1338, 32, 2]].map(([p, z, look]) => ({ kind: 'barrel', x: at(p, z), z, h: 1.15, look, shade: 1.5 })), { kind: 'sled', x: at(1392, 33), z: 33, h: 1.3, shade: 1.5 }, { kind: 'soldier', x: at(1268, 31), z: 31, h: 1.85, look: 0, shade: 1.25 },
+          { kind: 'sled', x: 1, z: 20, h: 1.3, shade: 1.5 }, ...[[6.6, 20.5, 2], [7.5, 21, 0], [-5.9, 19.6, 2]].map(([x, z, look]) => ({ kind: 'barrel', x, z, h: 1.15, look, shade: 1.5 })), { kind: 'crate', x: -6.9, z: 20.4, h: 1.2, shade: 1.5 }, { kind: 'crate', x: 8.6, z: 21.6, h: 1.25, shade: 1.5 },
+          { kind: 'soldier', x: -2.1, z: 23, h: 1.85, look: 1, shade: 1.25 }, { kind: 'soldier', x: 2.9, z: 24, h: 1.85, look: 2, shade: 1.25, flip: true },
+          strew(91, 26, 11, 30, 'rock', .3, .8, (x, z) => shore(x) - z > 3, [3]),
+        ],
       };
     },
   };
 
-  // The ground just outside the door, seen close: a patch of the view's own earth.
-  function floor(kind) {
-    const v = VIEWS[kind](), c = canvas(256, 512), g = c.getContext('2d'), image = g.createImageData(256, 512), px = image.data;
-    for (let y = 0; y < 512; y++) for (let x = 0; x < 256; x++) {
-      const i = (y * 256 + x) * 4, wx = x / 56 - 2.3, wz = y / 56 + 15;
-      let col;
-      if (kind === 'sea') { // a steel deck with its non-skid
-        col = times([78, 84, 90], .8 + .4 * noise(x * .7, y * .7) + (y % 128 < 3 || x % 128 < 3 ? -.25 : 0));
-      } else if (kind === 'ice') col = [206, 224, 244];
-      else col = v.ground(kind === 'village' ? wx * 2.4 : wx + (kind === 'city' ? 12 : 0), wz, kind === 'lagoon' ? 1 : 0, 0);
-      const grain = 1 + (noise(x * .45, y * .45) - .5) * .45 + (noise(x * .08, y * .08) - .5) * .35;
-      for (let k = 0; k < 3; k++) px[i + k] = col[k] * grain * (v.ambient[k] + v.sunlight[k] * .6);
-      px[i + 3] = 255;
-    }
-    g.putImageData(image, 0, 0);
-    return c;
-  }
+  return { render, openings: OPENINGS, kinds: Object.keys(VIEWS) };
+}
 
-  let last = null;
+const scenery = (() => {
+  const threaded = typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined' && typeof URL !== 'undefined' && !!URL.createObjectURL;
+  const kits = {}, kit = q => (kits[q] = kits[q] || sceneryKit(q)), { kinds, openings } = kit(.5);
+  // At this size the door has about twice the dots it takes up on an ordinary screen; a very large one gets more.
+  const sharp = Math.max(screen.width, screen.height) * (self.devicePixelRatio || 1) > 2600 ? 1.5 : 1;
+  const named = ([door, back, window]) => ({ door, back, window });
+  let last = null, worker = null;
+
+  // Asks the background thread for the sharp pictures; whoever is waiting for them is told when they come.
+  function refine(job) {
+    if (worker) worker.terminate();
+    worker = null;
+    const arrived = pictures => { if (last !== job) return; job.pictures = named(pictures); job.done = true; job.waiting.splice(0).forEach(fn => fn(job.pictures)); };
+    const copy = image => { const c = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }); c.getContext('2d').drawImage(image, 0, 0); return c; };
+    // Where the thread cannot run, the middle size is made right here, once things have settled.
+    const instead = () => setTimeout(() => { if (last === job && !job.done) arrived(kit(1).render(job.kind, job.side)); }, 400);
+    try {
+      const url = URL.createObjectURL(new Blob([`'use strict';${sceneryKit};const kit=sceneryKit(${sharp});onmessage=e=>{const out=kit.render(...e.data).map(c=>c.transferToImageBitmap());postMessage(out,out)}`], { type: 'text/javascript' }));
+      const mine = worker = new Worker(url);
+      const finish = () => { mine.terminate(); URL.revokeObjectURL(url); if (worker === mine) worker = null; };
+      mine.onmessage = e => { finish(); arrived(e.data.map(copy)); };
+      mine.onerror = e => { e.preventDefault(); finish(); instead(); };
+      mine.postMessage([job.kind, job.side]);
+    } catch { instead(); }
+  }
+  function job(kind, side) {
+    if (!kinds.includes(kind)) kind = 'fields';
+    if (!last || last.kind !== kind || last.side !== side) {
+      last = { kind, side, pictures: named(kit(threaded ? .5 : 1).render(kind, side)), waiting: [], done: !threaded };
+      if (threaded) refine(last);
+    }
+    return last;
+  }
   return {
-    horizon: HOR / H,
-    // The view from one kind of room, as a square picture.
-    view(kind) {
-      if (!last || last.kind !== kind) last = { kind, picture: render(VIEWS[kind] ? kind : 'fields') };
-      return last.picture;
-    },
-    floor,
-    kinds: Object.keys(VIEWS),
+    horizon: 460, openings, kinds,
+    // The land round one kind of room, as seen from the door, the window in the back wall and the one in the side wall.
+    // side: which wall has the door, 1 the right and -1 the left.
+    look: (kind, side) => job(kind, side).pictures,
+    // Calls back with the sharp pictures once they have come, if they have not already.
+    finer(kind, side, fn) { const j = job(kind, side); if (!j.done) j.waiting.push(fn); },
   };
 })();

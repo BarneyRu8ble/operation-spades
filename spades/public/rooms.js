@@ -206,34 +206,6 @@ const briefing = (() => {
   }
   function jet(g, color) { path(g, 'M0 -60L8 -22L48 10V20L8 6L6 34L22 48V55L0 48L-22 55V48L-6 34L-8 6L-48 20V10L-8 -22Z', color); }
 
-  // What can be seen through a window is rendered by scenery.js; this draws the middle of that picture.
-  function scene(g, kind, wide, tall, middle = 512) {
-    const sh = 560, sw = Math.min(1024, (sh * wide) / tall);
-    g.drawImage(scenery.view(kind), Math.max(0, Math.min(1024 - sw, middle - sw / 2)), scenery.horizon * 1024 - sh * .52, sw, sh, -wide / 2, -tall / 2, wide, tall);
-  }
-  function window_(g, kind, w, h) {
-    const round = kind === 'sea';
-    const view = (x, wide, tall, middle) => {
-      g.save(); g.translate(x, 0); g.beginPath();
-      if (round) g.arc(0, 0, wide / 2, 0, TAU); else g.rect(-wide / 2, -tall / 2, wide, tall);
-      g.clip(); scene(g, kind, wide, tall, middle); g.restore();
-    };
-    if (round) { // two portholes
-      for (const x of [-w * .27, w * .27]) {
-        shadow(g, true); oval(g, x, 0, w * .26, w * .26, '#565f68'); shadow(g, false);
-        view(x, w * .42, w * .42, x < 0 ? 410 : 620);
-        ring(g, x, 0, w * .235, w * .235, '#c9a55a', 7);
-        for (let a = 0; a < 8; a++) oval(g, x + Math.cos(a * .785) * w * .235, Math.sin(a * .785) * w * .235, 3.5, 3.5, '#5a451a');
-      }
-      return;
-    }
-    frame(g, w, h, '#000', '#4c3418');
-    view(0, w, h);
-    box(g, -3, -h / 2, 6, h, '#4c3418'); box(g, -w / 2, -3, w, 6, '#4c3418');
-    poly(g, [[-w / 2, -h / 2], [-w / 2 + 34, -h / 2], [-w / 2, -h / 2 + 62]], 'rgba(255,255,255,.14)');
-    shadow(g, true); box(g, -w / 2 - 20, h / 2 + 9, w + 40, 12, '#6f4a22'); shadow(g, false);
-  }
-
   function flag(g, w, h, stars) {
     frame(g, w, h, '#b22234');
     for (let i = 1; i < 13; i += 2) box(g, -w / 2, -h / 2 + (i * h) / 13, w, h / 13, '#f4f2ea');
@@ -604,11 +576,18 @@ const briefing = (() => {
     }
     decorate(id, t, at, g, rand);
     at(0, 3.22, () => banner(g, t));
-    at(-7, 2.85, () => window_(g, t.view, 178, 146));
     at(4.65, 3.17, () => flag(g, 190, 100, t.stars));
     at(-4.6, 1, () => { frame(g, 290, 196, '#c89b4a'); box(g, -132, -84, 264, 168, '#1c281a'); });
     // Darker toward the corners, so the eye stays on the table.
     box(g, 0, 0, 2048, 1024, fade(g, 0, 0, 2048, 0, [[0, 'rgba(0,0,0,.42)'], [.22, 'rgba(0,0,0,0)'], [.78, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,.42)']]));
+    // The window is cut right through, like those in the side walls, so that it shows the same land as they do.
+    if (t.view === 'sea') for (const x of PORTS.x) at(x, PORTS.y, () => { // two portholes
+      const r = PORTS.r * 100;
+      shadow(g, true); oval(g, 0, 0, r * 1.24, r * 1.24, '#565f68'); shadow(g, false); ring(g, 0, 0, r * 1.1, r * 1.1, '#c9a55a', 9);
+      for (let a = 0; a < 8; a++) oval(g, Math.cos(a * .785) * r * 1.1, Math.sin(a * .785) * r * 1.1, 3.5, 3.5, '#5a451a');
+      g.globalCompositeOperation = 'destination-out'; oval(g, 0, 0, r, r, '#000');
+    });
+    else g.clearRect((PANE.x0 + 10) * U, (6.45 - PANE.y1) * U, (PANE.x1 - PANE.x0) * U, (PANE.y1 - PANE.y0) * U);
     return c;
   }
 
@@ -641,6 +620,8 @@ const briefing = (() => {
   const layout = id => LAYOUTS[id] || LAYOUTS.easy;
   // The openings, along the wall (z) and up it (y).
   const DOOR = { z0: -2.15, z1: .35, y0: -3.55, y1: 1.6 }, WINDOW = { z0: -2.15, z1: .35, y0: -.55, y1: 1.95 };
+  // And those in the back wall, across it (x) and up it: a tall window, or a ship's two portholes.
+  const PANE = { x0: -7.8, x1: -6.2, y0: .3, y1: 3.4 }, PORTS = { x: [-7.47, -6.53], y: 1.15, r: .4 };
   // What comes in through them.
   const DAY = {
     fields: [255, 236, 190], airfield: [255, 240, 205], village: [255, 205, 150], hills: [255, 228, 170], city: [180, 195, 220], dusk: [255, 150, 80],
@@ -973,6 +954,17 @@ const briefing = (() => {
 
   const wood = id => WOODS[id] || 'walnut';
 
+  // One land lies round the room, and each opening has the part of it that it looks out on.
+  const outlook = (id, { door, back, window } = scenery.look(theme(id).view, layout(id).door)) => ({ outDoor: fit(door, 1024, 2048), outBack: fit(back, 512, 1024), outWindow: fit(window, 1024, 1024) });
+  function fit(picture, w, h) { // as large as it came, in sides that are powers of two
+    while (w / 2 >= picture.width && h / 2 >= picture.height) { w /= 2; h /= 2; }
+    const c = canvas(w, h), g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high'; g.drawImage(picture, 0, 0, w, h);
+    return c;
+  }
+  // These come twice, quickly and then sharply: fn is given the sharp ones when they are ready.
+  const finer = (id, fn) => scenery.finer(theme(id).view, layout(id).door, pictures => fn(outlook(id, pictures)));
+
   // Every picture one lobby needs, as canvases whose sides are powers of two.
   function paint(id) {
     const t = theme(id);
@@ -991,7 +983,7 @@ const briefing = (() => {
     };
     const plan = layout(id);
     for (const [name, k] of [['left', -1], ['right', 1]]) sheets[name] = sideWall(THEMES[id] ? id : 'easy', t, material(2048, 1024, 102.4, t.wall, k > 0 ? 53 : 37), k, plan);
-    Object.assign(sheets, { outside: scenery.view(t.view), ground: scenery.floor(t.view), shadow: blot('0,0,0', .62), glow: blot('255,190,100', .5), spill: spill(DAY[t.view]), pennant: pennant(t) });
+    Object.assign(sheets, { ...outlook(id), shadow: blot('0,0,0', .62), glow: blot('255,190,100', .5), spill: spill(DAY[t.view]), pennant: pennant(t) });
     if (plan.net) sheets.net = netSheet();
     if (t.rug) sheets.rug = rug(t.rug);
     if (t.stock.includes('sacks')) sheets.label = mailLabel();
@@ -1430,14 +1422,25 @@ const briefing = (() => {
   const glow = (r, tex, at, size) => r.draw('plane', '#fff', at, [size, 1, size], UP, 0, 0, { tex: tex.glow, unlit: 1, soft: true });
   const shade_ = (r, tex, x, z, w, d, FLOOR, ry = 0) => r.draw('plane', '#fff', [x, FLOOR + .05, z], [w, 1, d], 0, 0, 0, { tex: tex.shadow, unlit: 1, soft: true, ry });
 
+  // The land outside hangs beyond the walls. Your eyes never leave one spot (EYE in world.js), so it is enough that
+  // each part is as far off, and as large, as makes the skyline level with them and everything one scale all round.
+  const EYE = [0, .82, 3.35], SPREAD = 1444;
+  function beyond(r, tex, t, name, side) {
+    const [p0, p1, q0, q1] = scenery.openings[side][name], back = name === 'back', away = back ? 11.85 : 13.4, unit = SPREAD / away;
+    const size = [(p1 - p0) / unit, 1, (q1 - q0) / unit], y = EYE[1] + (scenery.horizon - (q0 + q1) / 2) / unit, sheet = { tex: tex[back ? 'outBack' : name === 'door' ? 'outDoor' : 'outWindow'], unlit: 1 };
+    r.mood(2);
+    if (back) return r.draw('plane', '#fff', [(PANE.x0 + PANE.x1) / 2 * away / (EYE[2] + 7.6), y, EYE[2] - away], size, UP, 0, 0, sheet);
+    const k = name === 'door' ? side : -side;
+    r.draw('plane', '#fff', [k * away, y, EYE[2] + ((DOOR.z0 + DOOR.z1) / 2 - EYE[2]) * away / 9.4], size, UP, 0, 0, { ...sheet, ry: -k * UP });
+  }
+
   // The door or window in one side wall, and what is out there.
   function opening(r, tex, t, k, door, FLOOR) {
     const o = door ? DOOR : WINDOW, mid = (o.z0 + o.z1) / 2, wide = o.z1 - o.z0, tall = o.y1 - o.y0, cy = (o.y0 + o.y1) / 2, x = k * 9.4;
     // out of doors
-    r.mood(2);
-    r.draw('plane', '#fff', [k * 13.4, .3, mid - 1.1], [9.5, 1, 9.5], UP, 0, 0, { tex: tex.outside, unlit: 1, ry: -k * UP });
-    r.draw('plane', '#fff', [k * 11.4, FLOOR - .02, mid - 1], [4.1, 1, 9], 0, 0, 0, { tex: tex.ground, unlit: 1 });
-    if (t.view === 'sea') { for (const y of [1.1, 2.3]) r.limb('#8d969f', [k * 11, FLOOR + y, mid - 4], [k * 11, FLOOR + y, mid + 2], .07); for (let z = -4; z <= 2; z += 1.5) r.limb('#8d969f', [k * 11, FLOOR, mid + z], [k * 11, FLOOR + 2.3, mid + z], .07); }
+    beyond(r, tex, t, door ? 'door' : 'window', door ? k : -k);
+    if (!door) { /* the ground is out of sight below the sill */ }
+    else if (t.view === 'sea') { for (const y of [1.1, 2.3]) r.limb('#8d969f', [k * 11, FLOOR + y, mid - 4], [k * 11, FLOOR + y, mid + 2], .07); for (let z = -4; z <= 2; z += 1.5) r.limb('#8d969f', [k * 11, FLOOR, mid + z], [k * 11, FLOOR + 2.3, mid + z], .07); }
     else if (['city', 'village', 'airfield', 'dusk', 'worksite'].includes(t.view)) for (const [z, y, s] of [[-2.2, .5, 1], [-2.9, 1.5, .8], [-3.5, .4, .8]]) r.draw('box', '#8a6a42', [k * 11.5, FLOOR + y * s, mid + z], [s, s, s], 0, 0, .1, { tex: tex.crate, ry: z });
     // the frame, deep enough to show how thick the wall is
     r.mood(1);
@@ -1446,6 +1449,7 @@ const briefing = (() => {
     BLOCK(r, wood, x + k * .12, o.y1, mid, .6, .24, wide + .45);
     if (door) {
       BLOCK(r, '#2a1a0c', x + k * .12, FLOOR + .06, mid, .62, .1, wide);
+      if (t.view !== 'sea') ['#8a6c48', '#7c603e', '#947550'].forEach((c, i) => BLOCK(r, c, x + k * (.58 + i * .34), FLOOR + .03, mid, .32, .1, wide + .7, 0, .05)); // a boarded step
       // the door itself, swung back against the wall
       const a = 1.95, hx = x - k * .12, len = wide - .15, dx = -k * Math.sin(a), dz = Math.cos(a), turn = -k * a;
       BLOCK(r, '#6b4a26', hx + dx * len / 2, FLOOR + tall / 2, o.z0 + dz * len / 2, .14, tall - .15, len, turn);
@@ -1500,6 +1504,14 @@ const briefing = (() => {
     }
     BLOCK(r, '#6b4a26', 0, -.4, -7.52, 18.6, .16, .14); BLOCK(r, '#4a2c14', 0, FLOOR + .18, -7.52, 18.6, .36, .1);
     for (const k of [-1, 1]) opening(r, tex, t, k, k === plan.door, FLOOR);
+    beyond(r, tex, t, 'back', plan.door);
+    r.mood(1);
+    if (t.view !== 'sea') { // the frame of the window in the back wall
+      const wood = t.wall[0] === 'steel' ? '#4a525a' : '#4a2c14', x = (PANE.x0 + PANE.x1) / 2, y = (PANE.y0 + PANE.y1) / 2, w = PANE.x1 - PANE.x0, h = PANE.y1 - PANE.y0;
+      for (const at of [PANE.x0, PANE.x1]) BLOCK(r, wood, at, y, -7.6, .16, h + .1, .4);
+      BLOCK(r, wood, x, PANE.y1, -7.6, w + .36, .18, .44); BLOCK(r, wood, x, PANE.y0 - .06, -7.5, w + .44, .14, .62);
+      BLOCK(r, wood, x, y, -7.62, .07, h, .1); for (const at of [1 / 3, 2 / 3]) BLOCK(r, wood, x, PANE.y0 + h * at, -7.62, w, .06, .1);
+    }
     r.mood(1);
     // Shade under everything that stands on the floor, and daylight lying across it.
     shade_(r, tex, 0, 0, 9, 9, FLOOR);
@@ -1633,5 +1645,5 @@ const briefing = (() => {
     r.place();
   }
 
-  return { theme, paint, room, table, chair };
+  return { theme, paint, finer, room, table, chair };
 })();
