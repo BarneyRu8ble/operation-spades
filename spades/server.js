@@ -27,23 +27,27 @@ const LOBBIES = [
   ['seabees', 'Seabees', 'Navy Construction Battalions'],
   ['greenland', 'Greenland Patrol', 'U.S. Coast Guard, WWII'],
 ];
-const BOT_NAMES = ['Sarge (computer)', 'Doc (computer)', 'Gunny (computer)', 'Chief (computer)'];
+const BOT_NAMES = ['Sarge (computer)', 'Doc (computer)', 'SPC Olson (computer)', 'Chief (computer)'];
 
 // Voice chat: browsers find each other through these. Set ICE_SERVERS to add a TURN relay.
 let ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
 try { if (process.env.ICE_SERVERS) ICE_SERVERS = JSON.parse(process.env.ICE_SERVERS); } catch { console.error('ICE_SERVERS is not valid JSON.'); }
 let voiceSeq = 0;
 
-const AVATARS = 12; // must match PEOPLE in public/art.js
+const AVATARS = 12; // must match AVATARS in public/art.js
 const face = v => (Number.isInteger(v) && v >= 0 && v < AVATARS ? v : 0);
 
 const tables = new Map(LOBBIES.map(([id, name, blurb]) => [id, {
-  id, name, blurb, seats: [null, null, null, null], game: G.newGame(), chat: [], timer: null, emptySince: null,
+  id, name, blurb, seats: [null, null, null, null], game: G.newGame(), rules: G.cleanRules(), chat: [], timer: null, emptySince: null,
 }]));
 
 const humans = t => t.seats.filter(s => s && !s.bot);
+// Whoever has sat here longest sets the house rules, between games. When they go, it passes to the next.
+const hostOf = t => t.seats.indexOf(humans(t).sort((a, b) => a.since - b.since)[0]);
+let sittings = 0;
 const connected = s => s && !s.bot && s.streams.size > 0;
 const BOT_FACES = [7, 8, 9, 11];
+const BOT_WEARS = { 2: 12 }; // SPC Olson has a uniform of his own, which players cannot pick (the last of PEOPLE in public/art.js)
 // Clans and their rosters are saved to a small file so they survive a restart.
 const CLANS_FILE = process.env.CLANS_FILE || path.join(__dirname, 'clans.json');
 const clans = new Map();
@@ -310,7 +314,7 @@ function record(t) {
   saveClans();
 }
 
-const botAt = i => ({ bot: true, name: BOT_NAMES[i], avatar: BOT_FACES[i] });
+const botAt = i => ({ bot: true, name: BOT_NAMES[i], avatar: BOT_FACES[i], wears: BOT_WEARS[i] });
 const say = (t, from, text) => { t.chat.push({ from, text }); t.chat = t.chat.slice(-40); };
 
 // Free web hosts wipe their disk whenever they nap or restart. With SAVE_KEY set, every browser also keeps
@@ -381,11 +385,11 @@ function view(t, seat) {
   const g = t.game;
   return {
     save: seal(t.seats[seat].pid), id: t.id, lobby: t.name, you: seat, phase: g.phase, turn: g.turn, dealer: g.dealer,
-    seats: t.seats.map(s => s && { name: shown(s), avatar: s.avatar, bot: s.bot, away: !s.bot && !connected(s), voice: s.voice || 0, look: s.look }),
+    seats: t.seats.map(s => s && { name: shown(s), avatar: s.avatar, wears: s.wears, bot: s.bot, away: !s.bot && !connected(s), voice: s.voice || 0, look: s.look }),
     hand: g.hands[seat],
     legal: g.phase === 'playing' && g.turn === seat ? G.legalCards(g, seat) : [],
     cardsLeft: g.hands.map(h => h.length),
-    bids: g.bids, tricks: g.tricks, trick: g.trick, spadesBroken: g.spadesBroken,
+    bids: g.bids, tricks: g.tricks, trick: g.trick, spadesBroken: g.spadesBroken, rules: t.rules, host: hostOf(t),
     scores: g.scores, bags: g.bags, summary: g.summary, winner: g.winner, chat: t.chat,
   };
 }
@@ -401,7 +405,7 @@ function broadcast(t) {
 function reset(t) {
   clearTimeout(t.timer);
   for (const s of humans(t)) for (const res of s.streams) res.end();
-  Object.assign(t, { seats: [null, null, null, null], game: G.newGame(), chat: [], timer: null, emptySince: null });
+  Object.assign(t, { seats: [null, null, null, null], game: G.newGame(), rules: G.cleanRules(), chat: [], timer: null, emptySince: null });
 }
 
 // Decides what happens next without a human click, and schedules it.
@@ -414,7 +418,7 @@ function schedule(t) {
   if (!humans(t).length) return;
 
   if (g.phase === 'waiting') {
-    if (t.seats.every(Boolean)) { G.deal(g); schedule(t); }
+    if (t.seats.every(Boolean)) { g.rules = t.rules; G.deal(g); schedule(t); }
   } else if (g.phase === 'handover') {
     later(HAND_DELAY, () => G.deal(g));
   } else if (g.phase === 'playing' && g.trick.length === 4) {
@@ -447,7 +451,7 @@ function find(lobby, token) {
   return seat < 0 ? {} : { t, seat };
 }
 
-function join({ lobby, name, seat, avatar, pid }) {
+function join({ lobby, name, seat, avatar, pid, rules }) {
   const t = tables.get(lobby);
   if (!t) return { error: 'No such lobby.' };
   name = cleanName(name);
@@ -455,11 +459,12 @@ function join({ lobby, name, seat, avatar, pid }) {
   if (/\(computer\)/i.test(name)) return { error: 'Pick a different call sign.' };
   if (!Number.isInteger(seat) || seat < 0 || seat > 3) return { error: 'Pick a seat.' };
   if (t.seats[seat] && !t.seats[seat].bot) return { error: 'That seat was just taken.' };
+  if (!humans(t).length) t.rules = G.cleanRules(rules); // the first to sit brings their house rules
   const token = crypto.randomBytes(18).toString('hex');
   // Your clan comes from the saved roster, which also picks up a new call sign.
   const clan = clanOf(pid);
   rename(pid, name);
-  t.seats[seat] = { token, pid: PID.test(pid) ? pid : null, name, clan: clan ? clan.tag : null, avatar: face(avatar), bot: false, streams: new Set(), awayAt: Date.now(), lastChat: 0 };
+  t.seats[seat] = { token, pid: PID.test(pid) ? pid : null, name, clan: clan ? clan.tag : null, avatar: face(avatar), bot: false, streams: new Set(), awayAt: Date.now(), lastChat: 0, since: ++sittings };
   t.emptySince = null;
   say(t, null, `${shown(t.seats[seat])} sat down.`);
   update(t);
@@ -488,6 +493,19 @@ function gaze(t, seat, value) {
   if (++s.looks > 120) return { ok: true }; // still remembered, just not passed on for a moment
   const msg = `event: look\ndata: ${JSON.stringify({ seat, look: s.look })}\n\n`;
   t.seats.forEach(other => { if (other && !other.bot && other !== s) for (const res of other.streams) res.write(msg); });
+  return { ok: true };
+}
+
+function setRules(t, seat, value) {
+  const s = t.seats[seat], rules = G.cleanRules(value);
+  if (!['waiting', 'gameover'].includes(t.game.phase)) return { error: 'House rules can only be changed between games.' };
+  if (hostOf(t) !== seat) return { error: 'The player who sat down first sets the house rules.' };
+  if (JSON.stringify(rules) === JSON.stringify(t.rules)) return { ok: true };
+  if (Date.now() - (s.lastRules || 0) < 700) return { error: 'Slow down a moment.' };
+  s.lastRules = Date.now();
+  t.rules = rules;
+  say(t, null, `${shown(s)} changed the house rules.`);
+  broadcast(t);
   return { ok: true };
 }
 
@@ -568,6 +586,7 @@ function action({ lobby, token, type, value }) {
   const s = t.seats[seat];
   if (type === 'signal') return relay(t, seat, value);
   if (type === 'look') return gaze(t, seat, value);
+  if (type === 'rules') return setRules(t, seat, value);
   if (type === 'voice') {
     s.voice = value === true ? ++voiceSeq : 0;
     broadcast(t);
@@ -577,7 +596,7 @@ function action({ lobby, token, type, value }) {
   if (type === 'bid') ok = G.bid(g, seat, value);
   else if (type === 'play') ok = G.play(g, seat, value);
   else if (type === 'bots' && g.phase === 'waiting') t.seats = t.seats.map((x, i) => x || botAt(i));
-  else if (type === 'again' && g.phase === 'gameover') { t.game = G.newGame(); G.deal(t.game); }
+  else if (type === 'again' && g.phase === 'gameover') { t.game = G.newGame(t.rules); G.deal(t.game); }
   else if (type === 'leave') leave(t, seat);
   else if (type === 'chat') {
     const text = String(value || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200);
@@ -641,7 +660,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Referrer-Policy': 'no-referrer' });
     return fs.createReadStream(path.join(__dirname, 'public', 'index.html')).pipe(res);
   }
-  if (req.method === 'GET' && (url.pathname === '/scene3d.js' || url.pathname === '/world.js' || url.pathname === '/lay.js' || url.pathname === '/idle.js' || url.pathname === '/rooms.js' || url.pathname === '/voice.js' || url.pathname === '/sound.js' || url.pathname === '/settings.js' || url.pathname === '/music.js' || url.pathname === '/scenery.js' || url.pathname === '/friends.js' || url.pathname === '/holding.js')) {
+  if (req.method === 'GET' && (url.pathname === '/scene3d.js' || url.pathname === '/world.js' || url.pathname === '/lay.js' || url.pathname === '/idle.js' || url.pathname === '/rooms.js' || url.pathname === '/voice.js' || url.pathname === '/sound.js' || url.pathname === '/settings.js' || url.pathname === '/music.js' || url.pathname === '/scenery.js' || url.pathname === '/friends.js' || url.pathname === '/holding.js' || url.pathname === '/rules.js')) {
     res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
     return fs.createReadStream(path.join(__dirname, 'public', url.pathname.slice(1))).pipe(res);
   }
@@ -662,7 +681,7 @@ const server = http.createServer((req, res) => {
   }
   if (req.method === 'GET' && url.pathname === '/api/lobbies') {
     return send(res, 200, [...tables.values()].map(t => ({
-      id: t.id, name: t.name, blurb: t.blurb, playing: t.game.phase !== 'waiting',
+      id: t.id, name: t.name, blurb: t.blurb, playing: t.game.phase !== 'waiting', rules: t.rules,
       seats: t.seats.map(s => s && { name: shown(s), avatar: s.avatar, bot: s.bot }),
     })));
   }
