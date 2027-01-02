@@ -98,6 +98,7 @@
   /* The other players' tags are one short line, so the unit's banner on the wall shows above them. */
   .who .put { display:inline-block; margin-left:4px; padding:0 7px; border-radius:6px; background:#fffdf6; color:#14181a; font-weight:700; white-space:nowrap; }
   .who .put.red { color:#b8101a; }
+  .who.p0 { width:max-content; } .who.p0 .dim { display:table; margin:0 auto; white-space:nowrap; }
   .who:not(.p0) { width:max-content; max-width:min(340px, 32vw); } .who:not(.p0) .dim { white-space:nowrap; }
   .who:not(.p0) .dim { display:inline-block; margin-left:3px; font-size:.85em; }
   .thumb { width:64px; height:64px; margin:0 auto; } .mini { width:34px; height:34px; flex:none; }
@@ -119,10 +120,10 @@
   /* A finger has no hover, so the bar stays a little brighter and the buttons a little bigger. */
   @media (hover:none) { #camera { opacity:.72; } #camera button { width:36px; height:36px; } }
   /* The settings menu, over the table. */
-  #settings, #palmenu, #rulebox, #callbox, #accountbox { width:min(480px, calc(100% - 20px)); max-height:calc(100dvh - 20px); overflow-y:auto; overscroll-behavior:contain; padding:14px 18px; background:var(--panel); color:var(--ink); border:2px solid var(--brass); border-radius:8px; }
-  #settings::backdrop, #palmenu::backdrop, #rulebox::backdrop, #callbox::backdrop, #accountbox::backdrop { background:#000a; }
+  #settings, #palmenu, #rulebox, #callbox, #accountbox, #lostbox { width:min(480px, calc(100% - 20px)); max-height:calc(100dvh - 20px); overflow-y:auto; overscroll-behavior:contain; padding:14px 18px; background:var(--panel); color:var(--ink); border:2px solid var(--brass); border-radius:8px; }
+  #settings::backdrop, #palmenu::backdrop, #rulebox::backdrop, #callbox::backdrop, #accountbox::backdrop, #lostbox::backdrop { background:#000a; }
   #settings:focus, #palmenu:focus, #rulebox:focus { outline:none; }
-  #settings h2, #palmenu h2, #rulebox h2, #callbox h2, #accountbox h2 { font-size:1.6em; text-align:center; }
+  #settings h2, #palmenu h2, #rulebox h2, #callbox h2, #accountbox h2, #lostbox h2 { font-size:1.6em; text-align:center; }
   #settings h3, #rulebox h3 { margin:14px 0 4px; padding-bottom:3px; border-bottom:1px solid var(--line); color:var(--brass); font-size:.85em; font-weight:600; text-transform:uppercase; letter-spacing:.08em; }
   .setting { display:flex; align-items:center; gap:10px; min-height:44px; font-size:.92em; }
   .setting > label, .setting > span { flex:1; min-width:0; line-height:1.25; }
@@ -132,10 +133,10 @@
   .setting button[aria-pressed=true] { border-color:var(--brass); background:#55491f; }
   .choice { display:flex; gap:4px; }
   /* Back to game stays in reach however far the list is scrolled. */
-  #settings .menu, #palmenu .menu, #rulebox .menu, #callbox .menu, #accountbox .menu { position:sticky; bottom:-14px; display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; margin:12px -18px -14px; padding:10px 18px 14px; background:var(--panel); border-top:1px solid var(--line); }
+  #settings .menu, #palmenu .menu, #rulebox .menu, #callbox .menu, #accountbox .menu, #lostbox .menu { position:sticky; bottom:-14px; display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; margin:12px -18px -14px; padding:10px 18px 14px; background:var(--panel); border-top:1px solid var(--line); }
   #set-leave, #rulebox .left { margin-right:auto; }
   /* House rules: the choices, then the top spades of the one picked. */
-  #rulebox .about, #callbox .about, #accountbox .about { margin:6px 0; color:var(--dim); font-size:.88em; line-height:1.35; }
+  #rulebox .about, #callbox .about, #accountbox .about, #lostbox .about { margin:6px 0; color:var(--dim); font-size:.88em; line-height:1.35; }
   #rulebox h2 + .about { margin:0; text-align:center; }
   #rulebox .problem, #accountbox .problem { margin:8px 0 0; color:#ffb59a; font-size:.92em; } #rulebox .problem:empty, #accountbox .problem:empty { display:none; }
   #rulebox button:disabled { opacity:1; cursor:default; } #rulebox button:disabled:not([aria-pressed=true]) { opacity:.45; }
@@ -146,10 +147,11 @@
   .topcards > div { width:72px; } .topcards svg { display:block; width:100%; }
   .house { display:flex; align-items:center; gap:10px; margin:0 0 8px; padding:6px 6px 6px 12px; border:1px solid var(--line); background:#06191c; font-size:.92em; }
   .house > span { flex:1; min-width:0; line-height:1.3; } .house b { color:var(--brass); }
+  #held { flex-wrap:wrap; margin:8px 0 0; border-color:var(--brass); } #held[hidden] { display:none; } #held > span { flex:1 1 220px; }
   .house button, .setting button.wide { min-height:36px; padding:2px 12px; white-space:nowrap; }
   .rname small.ruled { color:var(--brass); }
   #chatbox.quiet:not(.open) #log { display:none; }
-  @media (max-width:600px) { #settings, #palmenu, #rulebox, #callbox, #accountbox { padding:12px 12px; } #settings .menu, #palmenu .menu, #rulebox .menu, #callbox .menu, #accountbox .menu { bottom:-12px; margin:10px -12px -12px; padding:8px 10px 10px; gap:6px; } #settings .menu button, #rulebox .menu button { min-height:40px; padding:4px 9px; font-size:.82em; } .topcards { gap:4px; } .topcards > div { width:58px; } .setting input[type=range] { width:34%; } }
+  @media (max-width:600px) { #settings, #palmenu, #rulebox, #callbox, #accountbox, #lostbox { padding:12px 12px; } #settings .menu, #palmenu .menu, #rulebox .menu, #callbox .menu, #accountbox .menu, #lostbox .menu { bottom:-12px; margin:10px -12px -12px; padding:8px 10px 10px; gap:6px; } #settings .menu button, #rulebox .menu button { min-height:40px; padding:4px 9px; font-size:.82em; } .topcards { gap:4px; } .topcards > div { width:58px; } .setting input[type=range] { width:34%; } }
   /* Friends: one row each, on the menu and over the table. */
   .pal { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); }
   .pal .lamp { width:10px; height:10px; }
@@ -302,7 +304,7 @@
     #dock #status { font-size:.85em; padding:0 12px; }
     #bar h2 { display:none; }
     /* beside your cards rather than above them, so the table and your hand both stay in view */
-    #dock:not(.over) { left:8px; translate:none; bottom:58px; max-width:34%; }
+    #dock:not(.over) { left:8px; translate:none; bottom:max(58px, var(--mine, 0px)); max-width:34%; }
     #dock.bid { left:auto; right:8px; bottom:8px; max-width:none; }
     #dock.bid #actions { grid-template-columns:repeat(4, 42px); gap:4px; padding:5px; }
     #dock.bid #actions button { min-height:34px; }
@@ -326,6 +328,7 @@
       </div>
       <button type="button" class="primary" id="autoplay">Autoplay<small>Find me a seat</small></button>
     </div>
+    <div class="house" id="held" role="status" hidden></div>
     <p id="error" role="alert"></p>
     <div class="screen">
       <nav class="rail" aria-label="Menu">
@@ -370,6 +373,7 @@
             <div class="box"><h3>Looking around</h3><p>Move the mouse to look around, no clicking needed. On a phone, swipe the room, or turn on Move phone to look around in Settings. Rest the mouse on your cards to face the table again, or press the padlock to keep your eyes on the table. Other players' heads show where they are looking.</p></div>
             <div class="box"><h3>Settings</h3><p>Press Settings on the menu, the gear at the table, or Esc for volume and music, camera, graphics and gameplay choices. They are remembered in this browser.</p></div>
             <div class="box"><h3>Friends</h3><p>In the online game, swap friend codes on the Friends tab or press the people button at the table. Friends can see when you are online and take a seat beside you.</p></div>
+            <div class="box"><h3>Dropped out?</h3><p>In the online game your seat is held once the cards are dealt, and a computer player covers your turns. Press Reconnect at the table, or here on the menu if you closed the window. Before the deal a seat is held for under a minute.</p></div>
             <div class="box"><h3>Playing a hand</h3><p>Bid how many tricks you will take. Follow the suit led. Spades beat every other suit.</p></div>
             <div class="box"><h3>Winning</h3><p>First team to 500 wins, unless your house rules say otherwise. Autoplay finds you a seat and deals in computer players if no one is waiting.</p></div>
             <div class="box"><h3>House rules</h3><p>Play Joker Joker Deuce Ace and other house rules: press Change on the Rooms tab. The first player to sit at a table sets its rules, and can change them between games. Jokers and high deuces are spades: they follow spades, trump, and break spades. Autoplay only seats you with players using the same rules.</p></div>
@@ -593,6 +597,7 @@ function fan(v) {
   const grip = height - rise, pivot = grip - .22 * hand + sink, foot = pivot + inside; // all measured down from the top
   box.style.height = `${height}px`;
   box.dataset.cover = narrow ? height : rise + 1.4 * w;
+  box.dataset.reach = 1.72 * w; // how far a full fan comes to either side of the middle, with its end card raised
   held = n;
   // Where each card sat before, so the fan can close up smoothly.
   const was = new Map([...box.querySelectorAll('.card')].map(c => [c.dataset.code, { left: c.style.left, top: c.style.top, transform: c.style.transform }]));
@@ -639,6 +644,7 @@ function place() {
   const held = $('scene').classList.contains('held');
   const cover = held ? +$('hand').dataset.cover || 0 : 0;
   $('scene').dataset.hand = cover;
+  $('scene').dataset.reach = $('hand').dataset.reach || 0;
   $('scene').style.setProperty('--cover', `${cover}px`);
   world.repaint();
 }
@@ -815,7 +821,7 @@ function become(id, name, save) {
   remember(name || '');
   shownClans = '';
   showAccount();
-  loadStats(); loadClans(); friends?.refresh();
+  loadStats(); loadClans(); friends?.refresh(); findSeat();
 }
 function openAccount() {
   if (accountBox) return;
@@ -865,7 +871,8 @@ if (!window.SOLO) fetch('/api/account').then(r => r.json()).then(a => { $('accou
 
 // Autoplay joins the busiest table that has room and plays your house rules; on an empty one, computers fill in.
 $('autoplay').onclick = async () => {
-  await loadLobbies();
+  await Promise.all([loadLobbies(), findSeat()]);
+  if (mySeat && !mySeat.live) return takeBack(); // you already have a seat
   const humans = l => l.seats.filter(s => s && !s.bot).length;
   const best = rooms.filter(l => humans(l) < 4 && (!humans(l) || houseRules.same(l.rules, houseRules.mine)))
     .sort((a, b) => (humans(b) > 0 && !b.playing) - (humans(a) > 0 && !a.playing) || humans(b) - humans(a))[0];
@@ -892,16 +899,25 @@ function open() {
   $('game').classList.remove('hidden');
   document.body.classList.add('playing');
   scrollTo(0, 0);
-  stream = new EventSource('/api/events?' + new URLSearchParams(session));
+  connect();
+}
+
+function connect() {
+  clearTimeout(retry);
+  if (stream) stream.close();
+  heardFrom = Date.now();
+  const line = stream = new EventSource('/api/events?' + new URLSearchParams(session));
   // Who is sitting here can change at any moment, so the friends list is checked when it does.
   let seated = '';
   stream.onmessage = e => {
     const { save, ...v } = JSON.parse(e.data);
+    answered();
     keep(save);
     render(v); voice.update(v); sound.hear(v);
     const names = JSON.stringify(v.seats.map(s => s && s.name));
     if (names !== seated) { seated = names; friends?.refresh(); }
   };
+  stream.addEventListener('ping', answered);
   stream.addEventListener('signal', e => voice.signal(JSON.parse(e.data)));
   stream.addEventListener('look', e => {
     const { seat, look } = JSON.parse(e.data);
@@ -910,10 +926,90 @@ function open() {
   sentLook = '';
   shareLook();
   stream.addEventListener('gone', () => home('Your seat at that table has closed.'));
+  // The browser tries again by itself, except after a flat refusal.
   stream.onerror = () => {
-    $('status').textContent = 'Reconnecting…';
-    if (stream.readyState === EventSource.CLOSED) setTimeout(() => { if (session) { stream.close(); open(); } }, 3000);
+    lost();
+    if (line.readyState === EventSource.CLOSED) retry = setTimeout(() => { if (session && line === stream) connect(); }, 3000);
   };
+}
+
+// When the table stops answering: a box that says so, with the way back in. A short hiccup never shows it.
+let heardFrom = 0, retry = 0, lostTimer = 0, lostBox = null;
+const heldWords = (playing, alone) => !playing ? 'It is held for less than a minute, so be quick.' : alone ? 'The game is paused until you are back.' : 'A computer player covers your turns until you are back.';
+function answered() {
+  heardFrom = Date.now();
+  clearTimeout(lostTimer);
+  lostTimer = 0;
+  const box = lostBox;
+  lostBox = null;
+  box?.close();
+  box?.remove();
+}
+function lost() {
+  if (!session || window.SOLO) return;
+  $('status').textContent = 'Reconnecting…';
+  if (!lostBox && !lostTimer) lostTimer = setTimeout(showLost, 1500);
+}
+function showLost() {
+  lostTimer = 0;
+  if (!session || lostBox) return;
+  const v = lastView, note = el('p', { className: 'about', textContent: 'Trying to reconnect you. ' + (v ? 'Your seat is still yours. ' + heldWords(v.phase !== 'waiting', !v.seats.some((s, i) => s && !s.bot && !s.away && i !== v.you)) : '') });
+  note.setAttribute('role', 'status');
+  const again = el('button', { type: 'button', className: 'primary', textContent: 'Reconnect', onclick: () => {
+    again.disabled = true;
+    note.textContent = 'Reconnecting…';
+    connect();
+    setTimeout(() => { again.disabled = false; note.textContent = 'No answer yet. Check your internet connection, then try again.'; }, 4000);
+  } });
+  const box = lostBox = el('dialog', { id: 'lostbox' }, el('h2', { id: 'lostbox-title', textContent: 'Connection lost' }), note,
+    el('div', { className: 'menu' }, el('button', { type: 'button', textContent: 'Leave table', onclick: () => { act('leave'); home(); } }), again));
+  box.setAttribute('aria-labelledby', 'lostbox-title');
+  box.oncancel = e => e.preventDefault();
+  box.onkeydown = e => { if (e.key === 'Escape') e.preventDefault(); }; // the browser would close it regardless
+  box.onclose = () => { box.remove(); if (lostBox === box) lostBox = null; };
+  document.body.append(box);
+  box.showModal();
+  again.focus();
+}
+
+// On the menu: a seat you dropped out of, by closing the window or losing the connection, and the way back to it.
+let mySeat = null, askedSeat = true;
+async function findSeat() {
+  if (session || window.SOLO) return;
+  const out = await post('/api/seat', { pid });
+  if (!askedSeat && !out.error) { loadStats(); loadClans(); } // those had no answer either
+  askedSeat = !out.error;
+  if (session) return; // sat down in the meantime
+  if (!out.error) showHeld(out.held);
+}
+function showHeld(now) {
+  if (JSON.stringify(now) === JSON.stringify(mySeat)) return; // don't rebuild under someone's finger
+  mySeat = now;
+  $('held').hidden = !mySeat;
+  if (!mySeat) return;
+  const { lobby, room, token, live, playing, alone } = mySeat;
+  $('held').replaceChildren(el('span', {}, 'You still have a seat in ', el('b', { textContent: room }), '. ' + (live ? '' : heldWords(playing, alone))),
+    ...(live ? [] : [el('button', { type: 'button', textContent: 'Give up seat', onclick: async () => {
+      const out = await post('/api/action', { lobby, token, type: 'leave' });
+      $('error').textContent = out.error || '';
+      findSeat(); loadStats(); loadLobbies();
+    } })]),
+    el('button', { type: 'button', className: 'primary', textContent: 'Reconnect', onclick: takeBack }));
+}
+function takeBack() {
+  session = { lobby: mySeat.lobby, token: mySeat.token };
+  store.set('session', session);
+  showHeld(null);
+  $('error').textContent = '';
+  open();
+}
+
+// A phone that slept or changed networks can hold a dead line without noticing, so the page checks for itself.
+if (!window.SOLO) {
+  const check = () => { if (session && Date.now() - heardFrom > 50000) { lost(); connect(); } };
+  setInterval(check, 5000);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (session) check(); else findSeat(); });
+  for (const change of ['online', 'offline']) addEventListener(change, () => { if (session) connect(); else findSeat(); });
 }
 
 // Tells the others at the table where you are looking, a few times a second at most.
@@ -940,6 +1036,8 @@ function home(message = '') {
   callBox?.close();
   friends?.close();
   heardAt = null;
+  clearTimeout(retry);
+  answered();
   if (stream) stream.close();
   session = null;
   store.set('session', null);
@@ -950,7 +1048,8 @@ function home(message = '') {
   loadLobbies();
   loadStats();
   clearInterval(poll);
-  poll = setInterval(loadLobbies, 3000);
+  poll = setInterval(() => { loadLobbies(); if (mySeat || !askedSeat) findSeat(); }, 3000);
+  findSeat();
 }
 
 // Whose card wins a full trick: the highest spade, or else the highest card of the suit led.

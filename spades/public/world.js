@@ -399,13 +399,16 @@ const world = (() => {
   function place() {
     if (!lastCam) return;
     const { W, H, project } = lastCam;
-    const cards = +canvas.parentElement.parentElement.dataset.hand || 0;
+    const scene = canvas.parentElement.parentElement, cards = +scene.dataset.hand || 0;
     labels.forEach((label, p) => {
       const [pos] = SEATS[p];
-      label.style.whiteSpace = p ? '' : 'nowrap'; // your own tag stays two short lines
+      // Yours ends just left of your fan where there is room, so a long name grows away from your cards. Otherwise it
+      // is in the corner. Either way it wraps before it gets to them; on an upright phone it lies below your hands.
+      const free = W / 2 - (cards ? +scene.dataset.reach || 0 : 0) - 14;
+      if (!p) label.style.maxWidth = `${W < 600 ? W - 16 : free - 8}px`;
       const w = label.offsetWidth, h = label.offsetHeight;
-      // Yours is just left of your fan where there is room, and otherwise in the corner.
-      const mine = W >= 900 && cards ? [W / 2 - .56 * cards - w / 2, H - .6 * cards] : [w / 2 + 8, H - 8 - h];
+      const mine = W >= 900 && cards ? [free - w / 2, H - .6 * cards] : [w / 2 + 8, H - 8 - h];
+      if (!p) scene.style.setProperty('--mine', `${h + 14}px`); // what is asked of you goes above it on a sideways phone
       // On a phone the tag across the table sits closer to its head, clear of the banner.
       const [x, y] = p ? project([pos[0], p === 2 && W < 600 ? 1.02 : 1.45, pos[2]]) : mine;
       label.style.left = `${Math.max(2, Math.min(W - w - 2, x - w / 2))}px`;
