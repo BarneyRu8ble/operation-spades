@@ -3,7 +3,7 @@
 const settings = (() => {
   const touch = matchMedia('(pointer: coarse)').matches;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const DEFAULTS = { mute: false, master: 100, effects: 70, music: 0, voice: 100, sensitivity: 100, invert: false, lock: false,
+  const DEFAULTS = { mute: false, master: 100, effects: 70, music: 0, voice: 100, sensitivity: 100, invert: false, lock: false, motion: false,
     quality: 'high', movement: !still, shake: !still, popups: true, confirm: touch };
 
   const now = { ...DEFAULTS };
@@ -93,6 +93,7 @@ const settings = (() => {
         section('Camera',
           slider('sensitivity', 'Look sensitivity', { min: 50, max: 200, step: 10 }),
           toggle('invert', 'Invert up and down'),
+          ...(touch ? [toggle('motion', 'Move phone to look around')] : []),
           toggle('lock', 'Lock view on the table')),
         section('Graphics',
           choice('quality', 'Quality', [['high', 'High'], ['medium', 'Medium'], ['low', 'Low']]),

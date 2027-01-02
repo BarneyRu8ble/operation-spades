@@ -13,6 +13,7 @@ const houseRules = (() => {
     ['bags', 'Every 10 bags', [true, 'Lose 100'], [false, 'No penalty', 'no bag penalty']],
     ['nil', 'Nil bids', [true, 'Allowed'], [false, 'Not allowed', 'no nil']],
     ['lead', 'Lead with spades', ['broken', 'Once broken'], ['any', 'Any time', 'lead spades any time']],
+    ['renege', 'Reneging (3 tricks if caught)', [false, 'Blocked'], [true, 'Allowed', 'reneging allowed']],
   ];
   const STANDARD = { high: 'ace', ...Object.fromEntries(REST.map(([key, , first]) => [key, first[0]])) };
   const choices = key => (key === 'high' ? HIGH : REST.find(r => r[0] === key).slice(2)).map(o => o[0]);

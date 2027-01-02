@@ -149,7 +149,7 @@ const world = (() => {
   }
 
   // First person: the camera is your own head, looking across the table. It stays put and only turns.
-  const EYE = [0, .62, 2.58], PITCH = 23 * Math.PI / 180; // sat right up to the table, where your own head would be
+  const EYE = [0, .62, 2.58], PITCH = 15 * Math.PI / 180; // sat right up to the table with your head up, where it would be
   function camera(W, H) {
     const narrow = W < 600;
     // Right up against the rim where the window is tall. A wide one would stretch the table out of shape from
@@ -162,13 +162,13 @@ const world = (() => {
       const x = cy * d[0] + sy * d[2], z = -sy * d[0] + cy * d[2];
       return [x, c * d[1] - s * z, s * d[1] + c * z];
     };
-    // Frame the three faces and the middle of the table. The near edge runs on down under your hand, as it
-    // does when you sit at one. You sit in close, so the outer shoulders run off the sides.
+    // Frame the three faces, some of the room above them, and the cards in the middle of the table. The near side
+    // runs on down behind your hand, as it does when you sit at one. You sit in close, so the outer shoulders run off the sides.
     const edge = narrow ? -.3 : -.6;
-    const pts = [[-R - edge, .9, 0], [R + edge, .9, 0], [0, 1.05, -R], [-.5, TOP, 1.62], [.5, TOP, 1.62]].map(view);
+    const pts = [[-R - edge, .9, 0], [R + edge, .9, 0], [0, 1.05, -R], [-.5, TOP, 1.3], [.5, TOP, 1.3]].map(view);
     const us = pts.map(p => p[0] / -p[2]), vs = pts.map(p => p[1] / -p[2]);
     const [u0, u1, v0, v1] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
-    const side = narrow ? 0 : 10, top = H < 400 ? 40 : 62, bottom = Math.max(48, +canvas.parentElement.parentElement.dataset.hand + (H < 400 ? 12 : 44) || 0); // room for your hand and the line of text over it
+    const side = narrow ? 0 : 10, top = H < 400 ? 52 : Math.max(62, H * .15), bottom = Math.max(48, +canvas.parentElement.parentElement.dataset.hand + (H < 400 ? 12 : 44) || 0); // room for your hand and the line of text over it
     const f = Math.min((W - side * 2) / (u1 - u0), (H - top - bottom) / (v1 - v0));
     const sx = f / (W / 2), sv = f / (H / 2);
     const ox = -(u0 + u1) / 2 * sx, oy = (bottom - top) / H - (v0 + v1) / 2 * sv;
@@ -449,6 +449,25 @@ const world = (() => {
     const k = 2 / Math.max(320, canvas.clientWidth) * sensitivity;
     look(grab.lx - (e.clientX - grab.x) * k, grab.ly - (e.clientY - grab.y) * k * upward, true);
   });
+  let moving = false, held = null, felt = () => {};
+  const HEADING = Math.PI * 2, nearest = a => a - HEADING * Math.round(a / HEADING);
+  function tilted(e) {
+    if (e.alpha === null || e.beta === null || e.gamma === null) return; // a computer, with nothing to feel
+    felt();
+    if (!moving || locked || grab || !state || !canvas.offsetParent || document.querySelector('dialog[open]')) { held = null; return; }
+    const [a, b, g] = [e.alpha, e.beta, e.gamma].map(v => v * Math.PI / 180);
+    const east = -(Math.cos(a) * Math.sin(g) + Math.sin(a) * Math.sin(b) * Math.cos(g)), north = Math.cos(a) * Math.sin(b) * Math.cos(g) - Math.sin(a) * Math.sin(g), up = -Math.cos(b) * Math.cos(g);
+    const flat = Math.hypot(east, north);
+    if (flat < .15) return; // pointing straight up or down it has no left or right
+    const yaw = Math.atan2(east, north), rise = Math.atan2(up, flat);
+    if (!held) held = { yaw: yaw - aimX / sensitivity, rise: rise + aimY / sensitivity };
+    const x = nearest(yaw - held.yaw) * sensitivity, y = (held.rise - rise) * sensitivity;
+    // Past the furthest you can look the starting point comes along, so turning back answers at once.
+    const inX = within(x, -LOOK_SIDE, LOOK_SIDE), inY = within(y, -LOOK_UP, LOOK_DOWN);
+    held.yaw += (x - inX) / sensitivity; held.rise -= (y - inY) / sensitivity;
+    if (Math.abs(inX - aimX) + Math.abs(inY - aimY) > .008) look(inX, inY, Math.hypot(inX, inY) > .3);
+  }
+  matchMedia('(orientation: portrait)').addEventListener?.('change', () => { held = null; if (moving) look(0, 0, false); }); // held another way up now
   canvas.style.touchAction = 'none';
   canvas.tabIndex = 0;
   canvas.addEventListener('pointerdown', e => {
@@ -492,7 +511,24 @@ const world = (() => {
       grab = null; aimX = aimY = 0; steered = false;
       if (turning()) run();
     },
-    lookAhead() { lookX = lookY = aimX = aimY = 0; looked(0, 0, false); redraw(); },
+    // Looking around by moving the phone. Gives back why it cannot, if it cannot. iPhones ask the player first, and
+    // only after a tap.
+    async motion(on) {
+      removeEventListener('deviceorientation', tilted);
+      moving = false; held = null;
+      if (!on) { look(0, 0, false); return ''; }
+      const Sensor = window.DeviceOrientationEvent;
+      if (!Sensor) return 'Not available here';
+      try { if (Sensor.requestPermission && await Sensor.requestPermission() !== 'granted') return 'Not allowed'; } catch { return 'Tap to allow'; }
+      moving = true;
+      const works = new Promise(done => { felt = () => done(true); setTimeout(done, 1500, false); });
+      addEventListener('deviceorientation', tilted);
+      if (await works) return '';
+      removeEventListener('deviceorientation', tilted);
+      moving = false;
+      return 'Not available here';
+    },
+    lookAhead() { held = null; lookX = lookY = aimX = aimY = 0; looked(0, 0, false); redraw(); },
     // Someone else at the table has turned their head.
     look(spot, at) {
       const seat = state && state.players[spot].seat;
