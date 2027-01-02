@@ -505,6 +505,62 @@ function relay(t, seat, value) {
   return { ok: true };
 }
 
+// What may be said in the table chat: swear all you like, but a message with a racial or ethnic slur in it is not sent.
+// To block another word, add it to SLURS. Each also catches its plural, look-alike letters (numbers, stars, accents),
+// stretched letters, and dots or spaces put between them. Only whole words count, so Japan, raccoon and spicy are fine.
+// An underscore is where a space may go.
+const SLURS = `beaner bohunk boong camel_jockey chinaman chinamen ching_chong chink chinky coolie coon dago darkie darky
+  golliwog gook gyppo heeb honkey honkie honky injun jap jew_boy jigaboo jiggaboo jungle_bunny kaffir kike moon_cricket nig niglet
+  nig_nog paki piccaninny pickaninny pikey polack porch_monkey rag_head redskin sand_monkey slant_eye slant_eyed spear_chucker
+  spic spick squaw towel_head wetback wigger wog wop yid zipper_head`.split(/\s+/);
+// Innocent uses of the same letters. At a Spades table the first matters most: many people write "renege" with an i.
+const INNOCENT = [
+  /\breni+g+(?:e|ed|er|ers|ing|in|s)?\b/g, /\bre[ -]ni+g+(?:ed|ing|s)?\b/g,
+  /\bchinks? in (?:the|his|her|my|your|our|their|its) (?:\w+ )?(?:armou?r|defen[sc]es?|wall|fence|line)\b/g, /\bspick?[ -]?(?:and|&|n)[ -]?span\b/g,
+  /\bmaine coons?\b/g, /\bcoon[ -]?(?:hounds?|dogs?|cats?|skins?|hunt(?:s|ers?|ing)?|cheese)\b/g, /\bhonky[ -]?tonks?\b/g,
+  /\bdoo?[ -]wop\b/g, /\bwop[ -]bop\b/g, /\bkaffir limes?\b/g, /\bsquaw (?:valley|peak)\b/g, /\bredskin potato(?:es)?\b/g,
+  /\bwashington redskins\b/g, /\b(?:in|to|near|san) dago\b/g, // sailors' and Marines' name for San Diego
+];
+const MARK = '[^\\p{L}\\p{N}\\s]{0,3}', EDGE = '[^\\p{L}\\p{N}]';
+const LOOKS = { a: 'a4@*#', b: 'b8', e: 'e3*#', i: 'i1!|*#', o: 'o0*#', s: 's5$', t: 't7', u: 'u*#' }; // what else stands in for a letter
+const spelled = word => [...word].map((c, i) => (c === '_' ? `${EDGE}{0,3}` : `[${i < word.length - 1 ? LOOKS[c] || c : (LOOKS[c] || c).replace(/[!|*#]/g, '')}]+`)).join(MARK); // a last ! or * just ends the sentence
+const WHOLE = new RegExp(`(?:^|${EDGE})((?:${SLURS.map(spelled).join('|')})(?:${MARK}e?[s5$z])?)(?!\\p{L}|\\p{N})`, 'gu');
+// The worst one is caught inside longer words too, though not in snigger or niggardly.
+const I = '[i1!|ly*#._\\-]+', GG = `[g69]+${MARK}[g69]+`, END = `(?:[e3u*#]+${MARK}r|[a4@]+(?!r?d)|u+h|lets?(?!\\p{L}))`;
+const WORST = [
+  new RegExp(`(?:^|[^s])(n+${MARK}${I}${MARK}${GG}${MARK}${END})`, 'gu'),
+  /(?:^|[^\p{L}\p{N}])(n[*#]{2,4}g?(?:a|er|r)(?:[sz]|h)?)(?!\p{L}|\p{N})/gu,
+  new RegExp(`(?:^|${EDGE})(n${EDGE}{0,3}[i1!]${EDGE}{0,3}g${EDGE}{0,3}g${EDGE}{0,3}(?:e${EDGE}{0,3}r|a)(?:[sz]|h)?)(?!\\p{L}|\\p{N})`, 'gu'),
+  /(?:^|[^\p{L}\p{N}])(n(?:[1!|]g[e3]r|ig3r)[sz]?)(?!\p{L}|\p{N})/gu,
+];
+// Letters of other alphabets that look like ours.
+const TWINS = Object.fromEntries([...'аaеeоoрpсcуyхxіiѕsкkпnгrԁdјjԛqԝwαaεeιiκkοoρpηnυuıiɡgɩi'].map((c, i, all) => (i % 2 ? null : [c, all[i + 1]])).filter(Boolean));
+function plain(text) {
+  const letter = c => { // flag letters and letters in squares
+    const n = c.codePointAt(0), at = [0x1f1e6, 0x1f130, 0x1f150, 0x1f170].find(k => n >= k && n < k + 26);
+    return at ? String.fromCharCode(97 + n - at) : c;
+  };
+  return [...text].map(letter).join('').normalize('NFKD').replace(/[\p{M}\p{Cf}\u115f\u1160\u3164]/gu, '').toLowerCase()
+    .replace(/\P{ASCII}/gu, c => TWINS[c] || c).replace(/(.)\1{3,}/gu, '$1$1$1');
+}
+const lettersIn = s => s.replace(/[^a-z]/g, '').length;
+function found(text) {
+  for (const ok of INNOCENT) text = text.replace(ok, ' . ');
+  // Scores and dates are not words, so a match has to have real letters in it.
+  return [...text.matchAll(WHOLE)].some(m => lettersIn(m[1]) > 1) || WORST.some((r, i) => [...text.matchAll(r)].some(m => i === 1 || lettersIn(m[1]) > 2));
+}
+function hasSlur(text) {
+  text = plain(text);
+  if (found(text)) return true;
+  let run = ''; // s p e l l e d   o u t
+  for (const bit of [...text.split(/[\s.,_\-/\\]+/), '  ']) {
+    if (bit.length === 1) { run += bit; continue; }
+    if (run.length > 2 && found(run)) return true;
+    run = '';
+  }
+  return false;
+}
+
 function action({ lobby, token, type, value }) {
   const { t, seat } = find(lobby, token);
   if (!t) return { error: 'You are no longer seated at this table.' };
@@ -527,6 +583,7 @@ function action({ lobby, token, type, value }) {
     const text = String(value || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200);
     if (!text || Date.now() - s.lastChat < 700) return { error: 'Slow down a moment.' };
     s.lastChat = Date.now();
+    if (hasSlur(text)) return { error: 'Not sent. Racial slurs are not allowed here.' };
     say(t, shown(s), text);
     broadcast(t);
     return { ok: true };
