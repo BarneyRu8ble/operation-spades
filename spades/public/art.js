@@ -139,7 +139,7 @@ const COURT = (() => {
     art += lass // hair: swept back for a woman, cut close for a man
       ? shape('M38 47C36 33 42.500 26.500 50 26.500S64 33 62 47C61.500 39 58 34.500 53 34C50 36.500 43 37 40 40.500Q38.500 43 38 47Z', hair)
         + line('M40 40Q42.500 33.500 50 31.500M59.500 38Q57 31.500 50 31M41.500 37Q47 35.500 51.500 31.500', pale(hair, .28), .5)
-      : both(shape('M37.800 47.500C36.500 39 38.500 32 44 29.500L44.800 34.500C41.800 36.500 40.400 40.500 40 47.500Z', hair) + line('M39 44.500V39M40.600 38.500L43 34', pale(hair, .25), .35))
+      : both(shape('M37.700 48.500C36.700 41 38 32 44 29.500L44.800 34.500C42 36.500 40.700 39.500 39.800 43.500Q39.200 47 37.700 48.500Z', hair) + line('M38.700 43.500L39.300 38.500M40.600 38L43 34', pale(hair, .25), .35))
         + shape('M40.500 35Q44 27.500 50 27.500T59.500 35Q55 32 50 32T40.500 35Z', hair);
     return art;
   }
@@ -147,7 +147,7 @@ const COURT = (() => {
   // ---- headgear
   const eggs = () => [-3, -2, -1, 1, 2, 3].map(i => at(50 + i * 3.500, 40.700 - i * i * .250, oval(-.700, 0, 1.250, .550, LIGHT, ' transform="rotate(35 -.700 0)"') + oval(.700, .200, 1.250, .550, GOLD, ' transform="rotate(-35 .700 .200)"'))).join('');
   // A peaked service cap.
-  const peaked = (crown, band, badge, braid) => at(0, -2.200,
+  const peaked = (crown, band, badge, braid) => at(50, 34.400, `<g transform="scale(1.030 .930) translate(-50 -38)">${
     shape('M33.500 28.500C35.500 20.800 43 18.200 50 18.200S64.500 20.800 66.500 28.500L62.500 33.500H37.500Z', crown, edge(dim(crown, .45), .55))
     + shape('M58 19.800C63.500 22 65.800 25 66.500 28.500L62.500 33.500H57C61.500 28.500 61.500 23.500 58 19.800Z', dim(crown, .25), op(.6))
     + line('M38.500 23.500Q43.500 20 50 20', pale(crown, .4), 1.200, op(.8)) + line('M37.500 27.500Q50 23.500 62.500 27.500', dim(crown, .3), .5)
@@ -155,11 +155,11 @@ const COURT = (() => {
     + shape('M37.300 36.800Q50 34.600 62.700 36.800L62.300 39Q50 37 37.700 39Z', GOLD) + line('M38 37.800Q50 35.800 62 37.800', DEEP, .35, dash('.7 .7'))
     + button(38.400, 37.600, GOLD, 1.200) + button(61.600, 37.600, GOLD, 1.200)
     + shape('M37.600 38.700Q50 36.200 62.400 38.700C61.200 42.800 56.500 44 50 44S38.800 42.800 37.600 38.700Z', '#101015')
-    + line('M41 41.200Q45 43 50 43', '#ffffff', .8, op(.35)) + (braid ? eggs() : '') + badge);
-  const beret = (color, flash, crest) => shape('M36.500 39.500C31 30 39.500 19.500 52 20C64.500 20.500 73.500 28.500 66.800 38.500C63 34.500 57 33.500 50 33.500C44 33.500 39.800 35.500 36.500 39.500Z', color, edge(dim(color, .5), .6))
-    + shape('M60 22.500C70 26 72.500 32 66.800 38.500C64 35.800 61 34.800 57.500 34.200C65 32.500 66 27 60 22.500Z', dim(color, .3), op(.75))
+    + line('M41 41.200Q45 43 50 43', '#ffffff', .8, op(.35)) + (braid ? eggs() : '') + badge}</g>`);
+  const beret = (color, flash, crest) => shape('M36.900 38.800C32 29.500 39.500 19 52 19.500C64 20 72 27 68.600 36.500C67.600 40.600 65 42.800 62.900 42.300C63.100 39.800 63 38 62.600 37C58.500 34.200 54 33.300 50 33.300C44.500 33.300 40.300 35.200 36.900 38.800Z', color, edge(dim(color, .5), .6))
+    + shape('M60 22C69.500 25.500 71.500 31 68.600 36.500C67.600 40.600 65 42.800 62.900 42.300C63.100 39.800 63 38 62.600 37C61 35.800 59.300 35 57.500 34.400C65 32 66 26.500 60 22Z', dim(color, .3), op(.75))
     + line('M39 28.500Q44 21.500 54 22.500', pale(color, .35), 1.100, op(.7)) + line('M46 32.500Q55 25.500 66 29.500M52 32.800Q58 30 64.500 33', dim(color, .35), .6, op(.8))
-    + line('M36.800 39.600Q41 34.600 50 34.500Q59 34.500 66.600 38.300', '#181210', 2.600) + line('M38 38.300Q43 35 50 34.900Q58 34.900 65 37.500', '#4a4038', .4, dash('1 1'))
+    + line('M37.900 38.700Q42 34.400 50 34.300Q58 34.300 62.100 37.800', '#181210', 2.500) + line('M38.800 37.800Q43 34.800 50 34.600Q57.500 34.600 61.300 37.200', '#4a4038', .4, dash('1 1'))
     + shape('M39.500 25.500H48.500V31.500Q44 36.500 39.500 31.500Z', flash, edge(GOLD, .6)) + crest;
   // The Army's combat helmet in its camouflage cover, strap fastened.
   const helmet = () => {
@@ -191,17 +191,17 @@ const COURT = (() => {
     + both(oval(44, 31.500, 5.400, 4.300, '#b7bfc8', edge('#545c66', .6)) + oval(44, 31.500, 4, 3.100, '#28425a') + line('M41.400 30.800Q42.800 28.800 45.600 29', '#d8eeff', .9) + line('M44.500 33.600Q46.500 33 47 31.500', '#86aecd', .5))
     + line('M49 31.200h2', '#b7bfc8', 1.400) + line('M62.800 54Q65.500 61 61.500 67', '#4d2f1a', 1.500) + box(59.800, 66, 3.400, 2.600, GOLD, ' rx=".600"');
   // A drill instructor's campaign hat.
-  const campaign = () => shape('M39 33.500C38.500 22.500 41.500 17 45.800 17.800Q47.800 14.500 50 17Q52.200 14.500 54.200 17.800C58.500 17 61.500 22.500 61 33.500Z', '#97764b', edge('#4b361b', .6))
+  const campaign = () => at(0, -1.600, `<g transform="translate(50 0) scale(1.140 1) translate(-50 0)">${shape('M39 33.500C38.500 22.500 41.500 17 45.800 17.800Q47.800 14.500 50 17Q52.200 14.500 54.200 17.800C58.500 17 61.500 22.500 61 33.500Z', '#97764b', edge('#4b361b', .6))
     + shape('M55.500 18C60 19.500 61.500 25 61 33.500H56C58.500 28 58.500 22 55.500 18Z', '#5f4726', op(.55)) + line('M45.800 18.200Q47.400 23.500 46.200 28M54.200 18.200Q52.600 23.500 53.800 28M50 17.500V23', '#6b4f2d', .8) + line('M41.500 24Q42.500 20 45.300 19', '#c3a372', .9)
-    + shape('M38.900 27.800Q50 31.200 61.100 27.800V33Q50 36.600 38.900 33Z', '#3d2a16') + line('M39.300 30.200Q50 33.600 60.700 30.200', '#6e5233', .6)
+    + shape('M38.900 27.800Q50 31.200 61.100 27.800V33Q50 36.600 38.900 33Z', '#3d2a16') + line('M39.300 30.200Q50 33.600 60.700 30.200', '#6e5233', .6)}</g>`
     + shape('M24 38C30 31.800 40 31.200 50 31.200S70 31.800 76 38C71 42 62 43 50 43S29 42 24 38Z', '#8d6d42', edge('#4b361b', .65))
     + line('M27 37.500Q36 33 50 33T73 37.500', '#b4925f', .8, op(.8)) + shape('M29 39.800C38 43.600 62 43.600 71 39.800C64 41.600 57 42 50 42S36 41.600 29 39.800Z', '#000000', op(.3))
-    + button(50, 30.800, GOLD, 2.600) + star(50, 30.800, 1.700, DEEP) + box(57, 29.800, 2.600, 3.800, '#b9a06a', ' rx=".500"');
+    + button(50, 30.800, GOLD, 2.600) + star(50, 30.800, 1.700, DEEP) + box(57, 29.800, 2.600, 3.800, '#b9a06a', ' rx=".500"'));
   // A sailor's white hat.
-  const dixie = () => shape('M39.800 38L35 26C44 17.500 56 17.500 65 26L60.200 38C54 34 46 34 39.800 38Z', '#fbfaf4', edge('#969ca7', .65))
-    + shape('M56.500 20.200C60.500 21.500 63 23.500 65 26L60.200 38Q57.500 36.300 54 35.500Q60.500 28 56.500 20.200Z', '#ced3dc', op(.85))
-    + shape('M37.700 33C45 28 55 28 62.300 33L60.200 38C54 34 46 34 39.800 38Z', '#eef0f4', edge('#969ca7', .45))
-    + line('M39.200 35Q50 29 60.800 35', '#aab0bc', .4, dash('.900 .900')) + line('M41.500 26Q46 21.500 52 21.500', '#ffffff', 1.100);
+  const dixie = () => shape('M37.600 38.300L35 26C44 17.500 56 17.500 65 26L62.400 38.300C55.500 34 44.500 34 37.600 38.300Z', '#fbfaf4', edge('#969ca7', .65))
+    + shape('M56.500 20.200C60.500 21.500 63 23.500 65 26L62.400 38.300Q58.700 36.100 54.500 35.300Q61 28 56.500 20.200Z', '#ced3dc', op(.85))
+    + shape('M35.800 32.800C44.500 27.800 55.500 27.800 64.200 32.800L62.400 38.300C55.500 34 44.500 34 37.600 38.300Z', '#eef0f4', edge('#969ca7', .45))
+    + line('M37.300 35Q50 28.800 62.700 35', '#aab0bc', .4, dash('.900 .900')) + line('M41.500 26Q46 21.500 52 21.500', '#ffffff', 1.100);
   // A woman officer's cap (Navy) and garrison cap (Air Force).
   const bucket = () => shape('M36.500 33.500C34 21.500 42 18.500 50 18.500S66 21.500 63.500 33.500Q50 28.500 36.500 33.500Z', '#fbfaf5', edge('#8f95a1', .65))
     + shape('M58 21C63 23.500 64.500 28 63.500 33.500Q60 32 56 31.500Q61.500 27 58 21Z', '#cfd3dd', op(.8)) + shape('M37.500 31.500Q50 27 62.500 31.500V35.500Q50 31.500 37.500 35.500Z', '#141829')
@@ -451,20 +451,103 @@ const COURT = (() => {
       + star(28, 19.500, 2.600, GOLD, edge(DEEP, .3)) + star(72, 19.500, 2.600, GOLD, edge(DEEP, .3));
   }
 
+  // ---- the jokers: every outfit has one. The big joker is the old sergeant who never grew up, in half-and-half
+  // dress blues and greens and a cap with a point for each branch. The little joker is the private he taught, with
+  // a cap run up from old field jackets, a smaller sceptre, and three spades in his pocket.
+  const JOKER = {
+    big: { kind: 'vet', skin: '#cf9770', hair: '#8d5a33', eyes: '#3f7a55', moustache: '#a5662f', frame: '#7a1a22', sky: ['#fdf0c4', '#eab04e'], name: 'BIG JOKER', ink: '#b5121b' },
+    little: { kind: 'lad', skin: '#a06c49', hair: '#1d130c', eyes: '#4a2f1a', frame: '#3b4127', sky: ['#f4f3ea', '#bfc4ae'], name: 'LITTLE JOKER', ink: '#151515' },
+  };
+  const bell = (x, y, r = 2.400) => dot(x, y, r, GOLD, edge(DEEP, .55)) + line(`M${x - r * .7} ${y + r * .15}H${x + r * .7}M${x} ${y + r * .3}V${y + r * .85}`, DEEP, .5) + dot(x - r * .35, y - r * .45, r * .3, LIGHT);
+  const horn = (d, fold, color) => shape(d, color, edge(dim(color, .5), .6)) + line(fold, pale(color, .32), .7, op(.8));
+  const spade = (x, y, size, fill, extra = '') => `<path d="${SUIT_PATH.S}" fill="${fill}"${extra} transform="translate(${x} ${y}) scale(${size})"/>`;
+  // A smile in place of the usual mouth: no wider than the eyes are apart, and clear of the chin.
+  const smile = ({ skin }, y) => {
+    const lip = mix(skin, '#86271f', .5), shade = mix(skin, '#3b1a0c', .4);
+    return shape(`M45 ${y}Q50 ${y + 1.700} 55 ${y}Q53.600 ${y + 3.900} 50 ${y + 3.900}T45 ${y}Z`, '#5a1c17', edge(lip, .6))
+      + shape(`M46 ${y + .600}Q50 ${y + 1.900} 54 ${y + .600}Q53 ${y + 2.300} 50 ${y + 2.300}T46 ${y + .600}Z`, '#f8f4ea')
+      + both(line(`M44.600 ${y - .700}Q44 ${y + .100} 44.800 ${y + .800}`, shade, .45));
+  };
+  const wink = ({ skin, hair }) => oval(55.400, 45.700, 3.500, 2.500, skin) + line('M52.700 46.500Q55.400 44.600 58.100 46.300', dim(hair, .2), .9) + line('M53.200 47.900Q55.400 48.800 57.700 47.700', mix(skin, '#3b1a0c', .4), .4);
+  // A cap is drawn about its own band, then set on the head where the others wear theirs, so the forehead shows.
+  const worn = art => at(50, 33.600, `<g transform="translate(-50 -37.500)">${art}</g>`, 0, .920);
+  // Four points, one in each branch's colour, on a gold band.
+  const motley = () => {
+    const low = ['M40.500 37C37 27 29.500 24.500 26 32.500C24.400 36.500 24.600 40 25.800 43C27.800 37.500 31 35.500 37.800 40Z', 'M38 32.500Q31.500 27 28 33.500'];
+    const tall = ['M50 32C48.500 21 42.500 17 35 18C31.500 18.600 29.500 20.500 29 24C33.500 22.500 37 25 38.300 37.500Z', 'M45 26.500Q41 20.400 35 20.500'];
+    return worn(horn(...low, '#33497a') + flip(horn(...low, '#1b2547')) + horn(...tall, '#a3202a') + flip(horn(...tall, '#55613a'))
+      + shape('M37.800 39C37 31 43 25.500 50 23C57 25.500 63 31 62.200 39Q50 33.500 37.800 39Z', '#a3202a', edge('#5a1116', .6)) + shape('M50 23C57 25.500 63 31 62.200 39Q56 36 50 36Z', '#55613a', edge('#2d331c', .5))
+      + line('M41 32Q44 27.500 48.500 25.700', '#e07b80', .8, op(.8))
+      + shape('M36.900 38.200Q50 32.800 63.100 38.200L62.600 42Q50 36.800 37.400 42Z', GOLD, edge(DEEP, .55)) + line('M38.500 39.500Q50 34.700 61.500 39.500', LIGHT, .45, dash('.900 .700'))
+      + dot(50, 36.300, 3.100, '#17171c', edge(GOLD, .8)) + spade(50, 36.200, .195, LIGHT) + both(bell(25.800, 44.500) + bell(29, 25.800)));
+  };
+  // Two points, in the cloth of two old field jackets.
+  const ragCap = () => {
+    const side = ['M50 25C46 18.500 38.500 16.500 32 19.500C26.500 22 24.500 27.500 25.800 34.500C29 28.500 34 28 38.200 38Z', 'M44 22.500Q35.500 18.500 29.500 24.500'];
+    return worn(horn(...side, '#6a7148') + flip(horn(...side, '#57472f'))
+      + shape('M37.800 39C37 31 42.500 25 50 23C57.500 25 63 31 62.200 39Q50 33.500 37.800 39Z', '#6a7148', edge('#383d22', .6)) + shape('M50 23C57.500 25 63 31 62.200 39Q56 36 50 36Z', '#57472f', edge('#2c2214', .5))
+      + line('M50 24V35.500', '#c9c39a', .6, dash('1 .900')) + line('M41 32Q43.500 27.500 48 25.300', '#a3ab78', .8, op(.8))
+      + shape('M36.900 38.200Q50 32.800 63.100 38.200L62.600 41.800Q50 36.600 37.400 41.800Z', '#a99f74', edge('#5e5738', .55)) + line('M38.500 39.400Q50 34.600 61.500 39.400', '#5e5738', .4, dash('1 .800'))
+      + spade(50, 36.800, .190, '#151515') + both(bell(25.700, 36)));
+  };
+  // Half Marine blues, half Army greens, under a fool's collar with a bell on every point.
+  const halfAndHalf = () => {
+    const a = '#1d2a4e', b = '#4d5236', red = '#a3202a';
+    return torso(a) + shape('M50 68H55L61 71.500C71 74.500 80.500 80 81.500 89V130H50Z', b) + shape('M61 71.500C71 74.500 80.500 80 81.500 89V130H66.500C68.500 106 68 86 61 71.500Z', dim(b), op(.6))
+      + line('M50 88V130', GOLD, .9) + [97, 104.500, 112].map(y => button(50, y, GOLD, 1.900)).join('') + board(-1, 0) + board(1, 0) + [-1, 1].map(k => chevrons(50 + k * 19.500, 80.800, 2.600, 2, DEEP, .8)).join('')
+      + rack(29.500, 93, 4) + medal(61.500, 92, red) + cord('M36 84Q32 92 41 104') + cord('M38 85Q35.500 92 43.500 103') + line('M41 104v5M43.500 103v5.500', GOLD, 1.300)
+      + [['M43 69L29.500 80.500L40.500 79.500Z', b], ['M44 70L40 89.500L50 81Z', red], ['M56 70L60 89.500L50 81Z', a], ['M57 69L70.500 80.500L59.500 79.500Z', red]].map(([d, c]) => shape(d, c, edge(GOLD, .8))).join('')
+      + shape('M43.300 67.800Q50 73.500 56.700 67.800L59 73.800Q50 82 41 73.800Z', CREAM, edge('#b9ac87', .5)) + line('M45 70.400l-1.400 4.600M47.400 71.600l-.700 5.600M50 72v6M52.600 71.600l.700 5.600M55 70.400l1.400 4.600', '#cbbf9c', .6)
+      + bell(29.500, 81.500, 2) + bell(40, 90.500, 2) + bell(60, 90.500, 2) + bell(70.500, 81.500, 2);
+  };
+  // A private's uniform, dog tags out, and the top three spades in his breast pocket.
+  const private1 = clip => {
+    const cloth = '#85835f';
+    const trumps = [-16, 0, 16].map((turn, i) => at(35.300, 113, box(-3.900, -24, 7.800, 13, '#fdfbf4', ' rx=".900"' + edge('#6f6a5c', .45)) + text(-1.900, -20.600, 3.200, '#151515', 'AKQ'[i]) + spade(.600, -17, .270, '#151515'), turn)).join('');
+    return camoUniform(7331, cloth, ['#5f6840', '#4b3e28', '#aaa67c', '#343a22'], clip) + flag(25, 79.500) + trumps
+      + shape('M28.300 99.500h14v3l-7 2.400l-7-2.400Z', cloth, edge(dim(cloth, .45), .6)) + line('M28.300 105v11h14v-11', dim(cloth, .4), .5) + button(35.300, 102.700, '#4a4930', 1.100)
+      + line('M44.500 69Q45 83 50 89Q55 83 55.500 69', '#c9cdd3', .7, dash('.700 .500')) + box(47.300, 88, 3.600, 6, '#cfd4da', ' rx="1.300"' + edge('#7c828c', .4)) + box(49.500, 89.500, 3.600, 6, '#dfe3e8', ' rx="1.300"' + edge('#7c828c', .4));
+  };
+  // The fool's sceptre, topped with a spade. The little joker's is a plainer, shorter copy.
+  const sceptre = (stripe, fancy) => line('M72.200 131L70.800 66', DEEP, 3) + line('M72.200 131L70.800 66', GOLD, 2) + line('M72.200 131L70.800 66', stripe, 2, dash('2.400 3.600')) + oval(70.700, 65.500, 3.400, 1.400, GOLD, edge(DEEP, .4))
+    + spade(70.600, 56, .720, '#17171c', ` stroke="${GOLD}" stroke-width="1.700" stroke-linejoin="round"`) + (fancy ? star(70.600, 56.400, 2.300, GOLD) : '');
+  function joker(big) {
+    const who = JOKER[big ? 'big' : 'little'], id = `mJ${big ? 1 : 0}-${++made}`;
+    const ray = i => { const a = i / 20 * Math.PI * 2, p = t => `${(50 + 95 * Math.cos(t)).toFixed(1)} ${(48 + 95 * Math.sin(t)).toFixed(1)}`; return `M50 48L${p(a)}L${p(a + Math.PI / 20)}Z`; };
+    const sky = box(22, 13, 56, 114, `url(#${id}s)`) + shape(Array.from({ length: 20 }, (_, i) => ray(i)).join(''), big ? '#b5121b' : '#3b4127', op(big ? .17 : .13));
+    const person = at(-1, 0, neck(who) + (big ? halfAndHalf() : private1(id + 'b')) + face(who)
+      + (big ? smile(who, 58.400) + shape('M43.600 58.300Q45.800 55 50 56.200Q54.200 55 56.400 58.300Q58.400 58.700 59.200 56.700Q59.900 59.900 56.800 59.900Q53.400 57.300 50 57.500Q46.600 57.300 43.200 59.900Q40.100 59.900 40.800 56.700Q41.600 58.700 43.600 58.300Z', who.moustache, edge(dim(who.moustache, .35), .35)) + motley()
+        : smile(who, 57.500) + wink(who) + ragCap()));
+    const held = big ? sceptre('#a3202a', true) + hand(71.700, 104, '#f4f3ec', '#4d5236', line('M67.500 116L77.200 115M68.200 119.500L78.400 118.500', GOLD, 1.300))
+      : at(71, 108, `<g transform="translate(-71.700 -104)">${sceptre('#55613a', false)}</g>`, 0, .700) + hand(71, 106, who.skin, '#85835f');
+    return defs(id, who.sky) + `<g clip-path="url(#${id}f)">${sky}${person}${held}${banner(115.800, who.name, who.frame, big ? 5.600 : 4.800, big ? .500 : .300)}</g>`
+      + `<rect x="22" y="13" width="56" height="114" fill="none" stroke="${who.frame}" stroke-width="2.400"/><rect x="23.700" y="14.700" width="52.600" height="110.600" fill="none" stroke="${GOLD}" stroke-width=".800"/>`;
+  }
+  // Down the corner: the word, then a spade, because that is the suit a joker belongs to. The big one wears a star.
+  const jokerCorner = big => [...'JOKER'].map((c, i) => text(11.800, (big ? 25.500 : 17) + i * 9.600, 11, JOKER[big ? 'big' : 'little'].ink, c)).join('')
+    + (big ? star(11.800, 11.500, 5.400, GOLD, edge(DEEP, .5)) : '') + pip('S', 11.800, big ? 71 : 63, 10);
+
+  // The twos that outrank the ace keep their plain faces, with a ribbon to say so and the same gold-trimmed frame.
+  const highTwo = s => `<rect x="22" y="13" width="56" height="114" fill="none" stroke="${BRANCH.S.frame}" stroke-width="1.600"/><rect x="23.500" y="14.500" width="53" height="111" fill="none" stroke="${GOLD}" stroke-width=".800"/>`
+    + banner(65.300, 'HIGH DEUCE', BRANCH.S.frame, 5.200, .400) + star(50, 56.500, 4.200, GOLD, edge(DEEP, .45)) + star(50, 83.500, 4.200, GOLD, edge(DEEP, .45));
+
   // A mark of rank under the corner suit, so a court card can be told apart in a tight fan.
   const rankMark = r => r === 11 ? chevrons(12, 49, 5, 2, '#b8861f', 1.900)
     : r === 12 ? oak(12, 50.500, 1) : r === 13 ? star(12, 50.500, 5.600, '#b8861f') : '';
-  return { face: courtCard, ace, mark: rankMark };
+  return { face: courtCard, ace, mark: rankMark, joker, jokerCorner, highTwo };
 })();
 
+// Above the ace come the cards of the house rules: 15 and 16 are the high twos of spades and diamonds, 17 and 18 the jokers.
 function cardFace(code) {
-  const s = code[0], r = Number(code.slice(1));
+  const two = { S15: 'S2', S16: 'D2' }[code];
+  const s = (two || code)[0], r = Number((two || code).slice(1));
   const label = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' }[r] || r;
-  const corner = `<text x="${r === 10 ? 11.5 : 12}" y="23" text-anchor="middle" font-family="Georgia,serif" font-weight="700" font-size="${r === 10 ? 17 : 23}" fill="${ink(s)}">${label}</text>${pip(s, 12, 35, 15)}${r > 10 && r < 14 ? COURT.mark(r) : ''}`;
+  const corner = r > 14 ? COURT.jokerCorner(r === 18) : `<text x="${r === 10 ? 11.5 : 12}" y="23" text-anchor="middle" font-family="Georgia,serif" font-weight="700" font-size="${r === 10 ? 17 : 23}" fill="${ink(s)}">${label}</text>${pip(s, 12, 35, 15)}${two ? (s === 'D' ? pip('S', 12, 51, 10) : '') : r > 10 && r < 14 ? COURT.mark(r) : ''}`; // the high two of diamonds is a spade now
   let body;
-  if (r === 14) body = COURT.ace(s);
+  if (r > 14) body = COURT.joker(r === 18);
+  else if (r === 14) body = COURT.ace(s);
   else if (r > 10) body = COURT.face(r, s);
-  else body = PIPS[r].map(([x, y]) => pip(s, x, y, 15, y > 70)).join('');
+  else body = PIPS[r].map(([x, y]) => pip(s, x, y, 15, y > 70)).join('') + (two ? COURT.highTwo(s) : '');
   return `<svg viewBox="0 0 100 140" aria-hidden="true"><rect x=".7" y=".7" width="98.600" height="138.600" rx="7" fill="#fdfbf4" stroke="#9a958a" stroke-width="1.400"/>${body}${corner}<g transform="rotate(180 50 70)">${corner}</g></svg>`;
 }
 
@@ -484,7 +567,9 @@ const PEOPLE = [
   ['Gunny', '#70462d', '#1a120c', 'bald', 'patrol', 'beard', '#56603c', 0],
   ['Skipper', '#e2b08a', '#b9b9b4', 'long', 'peaked', '', '#18203a', 0],
   ['Chief', '#b9805a', '#20150d', 'short', '', 'mustache', '#ab9a70', 0],
+  ['SPC Olson', '#70462d', '#1a120c', 'bald', 'patrol', 'beard', '#8b8564', 0], // a computer player: Gunny's face, Army uniform
 ];
+const AVATARS = 12; // how many of them players can pick from
 
 // What each of them wears, in the same order. The shirt or jacket colour is the one above.
 const UNIFORMS = [
@@ -500,6 +585,7 @@ const UNIFORMS = [
   { kind: 'combat', camo: 'marpat', trousers: '#4a5334', name: 'WARD', branch: 'U.S. MARINES', collar: 'chevrons' },
   { kind: 'jacket', trousers: '#141a2e', under: '#f1efe8', tie: '#0c0e16', metal: '#d6b056', double: true, stripes: true, ribbons: true },
   { kind: 'service', trousers: '#998a64', belt: '#a8976c', anchors: true, ribbons: true },
+  { kind: 'combat', camo: 'ocp', trousers: '#8b8564', name: 'OLSON', branch: 'U.S. ARMY', chest: 'specialist' },
 ];
 
 function avatar(i) {

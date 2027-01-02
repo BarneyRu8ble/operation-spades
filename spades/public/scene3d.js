@@ -191,6 +191,7 @@ function renderer(canvas) {
   // Each character's own build: jaw width, nose size, lip fullness, brow weight.
   const BUILDS = [[1.02, 1, 1, 1], [.97, .95, 1.05, .85], [1.07, 1.08, 1.2, 1], [.88, .82, .98, .45], [.91, .92, 1.12, .5], [1, 1.02, .9, 1],
     [1.03, 1.12, .8, 1.1], [1.1, 1.1, .9, 1.25], [.87, .8, .94, .4], [1.11, 1.12, 1.15, 1.2], [.9, .88, .88, .5], [1.04, 1.05, 1, 1.05]];
+  BUILDS[12] = BUILDS[9]; // SPC Olson has Gunny's face and figure
   let build = BUILDS[0];
   // What sets one face apart from the next, in the order of PEOPLE.
   // iris: colour. open: how wide the lids are held. tilt: lift of the outer corners. hood: a fold over the lid.
@@ -212,6 +213,7 @@ function renderer(canvas) {
     face([122, 134, 140], .88, .007, .6, [.75, .028, 0, .008], [.9, 0, .006], [.95, .011], -.12, -.01, .05, 0, true),   // Skipper
     face([132, 82, 34], .9, .007, 0, [1.18, .022, .002, -.002], [1.02, .004, .011], [1.02, .012], .1, .006, 0, .6),     // Chief
   ];
+  FACES[12] = FACES[9];
   let look = FACES[0];
   // Torso, as [height, half width, half depth, forward offset]: waist, chest, and shoulders sloping into the neck.
   const TORSO = [[-1.68, .5, .34, 0], [-1.4, .54, .33, 0], [-1.05, .57, .34, 0], [-.7, .68, .405, .02], [-.42, .77, .41, -.005],
@@ -343,6 +345,7 @@ function renderer(canvas) {
     { comb: 'bob', soft: true },                          // Skipper: bob above the collar
     { comb: 'part', top: .11, zero: -.02, full: .3 },     // Chief: mid fade, side part
   ];
+  CUTS[12] = CUTS[9];
   const PART = -.17; // where a parting runs
   const BUN = [0, -.13, -.52], BUN_SIZE = [.215, .2, .19];
   const beardTop = f => -.345 + .38 * (1 - smooth(.35, .92, f));
@@ -587,7 +590,7 @@ function renderer(canvas) {
       }
       if (cut.comb === 'bob') { add(curtain(), tint(hair, .82), 3); add(locks(rand), hair, 3.2); }
       if (cut.comb === 'bun') { add(knot(), tint(hair, .82), 3); add(coiled(rand), hair, 3.2); }
-      const coil = i === 9;
+      const coil = i === 9 || i === 12;
       if (face === 'beard') { add(beardMat(head), tint(hair, .85), coil ? 3.4 : 3, true); add(whiskers(head, rand, coil), rgb(hair)[0] < .3 ? tint(hair, 1.7) : hair, 3.2); }
       const [brows, mustache] = facialHair(i, rand);
       add(brows, style === 'bald' && !face ? '#3a2a1e' : tint(hair, .85), 3.2);
@@ -867,7 +870,7 @@ function renderer(canvas) {
       glow(x, y, 1.4 + rand() ** 2 * 4.6, 1.2 + rand() ** 2 * 3.4, rgba(skin, .2 + rand() ** 2 * .48, .66));
     }
     blur = 0;
-    const mole = { 4: [.2, -.21], 5: [-.27, -.13], 9: [.31, .0], 11: [-.16, -.36] }[i];
+    const mole = { 4: [.2, -.21], 5: [-.27, -.13], 9: [.31, .0], 11: [-.16, -.36], 12: [.31, .0] }[i];
     if (mole) { g.fillStyle = rgba(skin, .85, .45); g.beginPath(); g.arc(...at(...mole), 4.5, 0, TAU); g.fill(); }
     const dark = style === 'bald' && !beard ? '#3a2a1e' : hair;
     const [weight] = look.brow;
@@ -1165,6 +1168,7 @@ function renderer(canvas) {
     g.closePath(); g.fill();
   };
   const RANKS = {
+    specialist: { colour: '#1d2016', shield: true },
     corporal: { colour: '#1d2016', up: 2 }, sergeant: { colour: '#1d2016', up: 3 }, gunny: { colour: '#14160f', up: 3, rockers: 2, centre: 'rifles' }, marine: { colour: '#2c4426', up: 3, centre: 'rifles' }, firstSergeant: { colour: '#d6b056', up: 3, rockers: 3, centre: 'diamond' },
     airman: { colour: '#d5dbe4', airman: true },
   };
@@ -1192,6 +1196,7 @@ function renderer(canvas) {
     const line = pts => { g.beginPath(); pts.forEach(([x, y], n) => g[n ? 'lineTo' : 'moveTo'](x, y)); g.stroke(); };
     for (let n = 0; n < (r.up || 0); n++) line([[14, 46 + n * 17], [64, 14 + n * 17], [114, 46 + n * 17]]);
     for (let n = 0; n < (r.rockers || 0); n++) { g.beginPath(); g.moveTo(14, 78 + n * 16); g.quadraticCurveTo(64, 104 + n * 16, 114, 78 + n * 16); g.stroke(); }
+    if (r.shield) { g.beginPath(); g.moveTo(12, 34); g.quadraticCurveTo(64, 2, 116, 34); g.lineTo(116, 62); g.quadraticCurveTo(104, 94, 64, 120); g.quadraticCurveTo(24, 94, 12, 62); g.closePath(); g.fill(); g.fillStyle = '#b9b28c'; eagle(g, 64, 60, 84); }
     if (r.centre === 'diamond') { g.beginPath(); g.moveTo(64, 56); g.lineTo(78, 72); g.lineTo(64, 88); g.lineTo(50, 72); g.closePath(); g.fill(); }
     if (r.centre === 'rifles') { g.lineWidth = 6; line([[40, 86], [88, 60]]); line([[88, 86], [40, 60]]); g.lineWidth = 11; }
     if (r.airman) { for (let n = 0; n < 3; n++) { line([[6, 36 + n * 20], [50, 58 + n * 20]]); line([[122, 36 + n * 20], [78, 58 + n * 20]]); } g.beginPath(); g.arc(64, 62, 22, 0, TAU); g.fill(); g.fillStyle = '#253761'; star(g, 64, 62, 17); }

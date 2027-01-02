@@ -56,8 +56,8 @@ const lay = (() => {
     const beats = (a, b) => (a[0] === b[0] ? rank(a) > rank(b) : a[0] === 'S');
     const best = trick.slice(0, n).reduce((top, t) => (!top || beats(t.card, top) ? t.card : top), null);
     const takes = !!best && beats(card, best), led = trick[0].card[0];
-    // The ace of spades, trumping in, or winning the trick with an ace as the last to play.
-    if (card === 'S14' || (takes && card[0] === 'S' && led !== 'S') || (takes && n === 3 && rank(card) === 14)) return 'slam';
+    // The ace of spades or anything over it, trumping in, or winning the trick with an ace as the last to play.
+    if ((card[0] === 'S' && rank(card) >= 14) || (takes && card[0] === 'S' && led !== 'S') || (takes && n === 3 && rank(card) === 14)) return 'slam';
     if (best && !takes && (rank(card) <= 5 || (card[0] !== led && card[0] !== 'S'))) return 'flick';
     return 'place';
   }

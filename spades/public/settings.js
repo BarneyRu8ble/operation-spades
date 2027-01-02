@@ -60,8 +60,8 @@ const settings = (() => {
     return make('div', { className: 'setting' }, make('span', { textContent: label }), group);
   }
 
-  // Builds the menu once. has3d: there is a room to look round. online: there is voice chat.
-  function build({ has3d, online, tryEffects, leave }) {
+  // Builds the menu once. rules: what the house rules are, and how to open them. has3d: there is a room to look round. online: there is voice chat.
+  function build({ rules, has3d, online, tryEffects, leave }) {
     const section = (title, ...rows) => make('section', {}, make('h3', { textContent: title }), ...rows);
     const close = make('button', { type: 'button', id: 'set-close', className: 'primary', textContent: 'Done' });
     close.onclick = () => dialog.close();
@@ -74,6 +74,9 @@ const settings = (() => {
       const done = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
       done?.catch(() => { screen.textContent = 'Not available here'; });
     };
+    const ruled = make('span'), change = make('button', { type: 'button', className: 'wide', textContent: 'House rules' });
+    change.onclick = rules.open;
+    shown.push(() => { ruled.textContent = rules.words(); });
     const showScreen = () => { screen.textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen'; };
     document.addEventListener('fullscreenchange', showScreen);
     shown.push(showScreen);
@@ -98,6 +101,7 @@ const settings = (() => {
           ...(document.fullscreenEnabled ? [make('div', { className: 'setting' }, make('span', { textContent: 'Screen' }), screen)] : [])),
       ] : []),
       section('Gameplay',
+        make('div', { className: 'setting' }, ruled, change),
         toggle('confirm', 'Confirm before playing a card'),
         toggle('popups', 'Show new chat messages')),
       make('div', { className: 'menu' }, quit, reset, close));

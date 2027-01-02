@@ -115,11 +115,11 @@
   /* A finger has no hover, so the bar stays a little brighter and the buttons a little bigger. */
   @media (hover:none) { #camera { opacity:.72; } #camera button { width:36px; height:36px; } }
   /* The settings menu, over the table. */
-  #settings, #palmenu { width:min(480px, calc(100% - 20px)); max-height:calc(100dvh - 20px); overflow-y:auto; overscroll-behavior:contain; padding:14px 18px; background:var(--panel); color:var(--ink); border:2px solid var(--brass); border-radius:8px; }
-  #settings::backdrop, #palmenu::backdrop { background:#000a; }
-  #settings:focus, #palmenu:focus { outline:none; }
-  #settings h2, #palmenu h2 { font-size:1.6em; text-align:center; }
-  #settings h3 { margin:14px 0 4px; padding-bottom:3px; border-bottom:1px solid var(--line); color:var(--brass); font-size:.85em; font-weight:600; text-transform:uppercase; letter-spacing:.08em; }
+  #settings, #palmenu, #rulebox { width:min(480px, calc(100% - 20px)); max-height:calc(100dvh - 20px); overflow-y:auto; overscroll-behavior:contain; padding:14px 18px; background:var(--panel); color:var(--ink); border:2px solid var(--brass); border-radius:8px; }
+  #settings::backdrop, #palmenu::backdrop, #rulebox::backdrop { background:#000a; }
+  #settings:focus, #palmenu:focus, #rulebox:focus { outline:none; }
+  #settings h2, #palmenu h2, #rulebox h2 { font-size:1.6em; text-align:center; }
+  #settings h3, #rulebox h3 { margin:14px 0 4px; padding-bottom:3px; border-bottom:1px solid var(--line); color:var(--brass); font-size:.85em; font-weight:600; text-transform:uppercase; letter-spacing:.08em; }
   .setting { display:flex; align-items:center; gap:10px; min-height:44px; font-size:.92em; }
   .setting > label, .setting > span { flex:1; min-width:0; line-height:1.25; }
   .setting input[type=range] { width:min(170px, 40%); min-height:0; height:32px; padding:0; border:0; background:none; accent-color:var(--brass); }
@@ -128,10 +128,24 @@
   .setting button[aria-pressed=true] { border-color:var(--brass); background:#55491f; }
   .choice { display:flex; gap:4px; }
   /* Back to game stays in reach however far the list is scrolled. */
-  #settings .menu, #palmenu .menu { position:sticky; bottom:-14px; display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; margin:12px -18px -14px; padding:10px 18px 14px; background:var(--panel); border-top:1px solid var(--line); }
-  #set-leave { margin-right:auto; }
+  #settings .menu, #palmenu .menu, #rulebox .menu { position:sticky; bottom:-14px; display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; margin:12px -18px -14px; padding:10px 18px 14px; background:var(--panel); border-top:1px solid var(--line); }
+  #set-leave, #rulebox .left { margin-right:auto; }
+  /* House rules: the choices, then the top spades of the one picked. */
+  #rulebox .about { margin:6px 0; color:var(--dim); font-size:.88em; line-height:1.35; }
+  #rulebox h2 + .about { margin:0; text-align:center; }
+  #rulebox .problem { margin:8px 0 0; color:#ffb59a; font-size:.92em; } #rulebox .problem:empty { display:none; }
+  #rulebox button:disabled { opacity:1; cursor:default; } #rulebox button:disabled:not([aria-pressed=true]) { opacity:.45; }
+  .highs { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .highs button { min-height:44px; padding:4px 8px; background:var(--bg); font-size:.9em; line-height:1.2; }
+  .highs button[aria-pressed=true] { border-color:var(--brass); background:#55491f; }
+  .topcards { display:flex; justify-content:center; gap:6px; margin-top:10px; }
+  .topcards > div { width:72px; } .topcards svg { display:block; width:100%; }
+  .house { display:flex; align-items:center; gap:10px; margin:0 0 8px; padding:6px 6px 6px 12px; border:1px solid var(--line); background:#06191c; font-size:.92em; }
+  .house > span { flex:1; min-width:0; line-height:1.3; } .house b { color:var(--brass); }
+  .house button, .setting button.wide { min-height:36px; padding:2px 12px; white-space:nowrap; }
+  .rname small.ruled { color:var(--brass); }
   #chatbox.quiet:not(.open) #log { display:none; }
-  @media (max-width:600px) { #settings, #palmenu { padding:12px 12px; } #settings .menu, #palmenu .menu { bottom:-12px; margin:10px -12px -12px; padding:8px 10px 10px; gap:6px; } #settings .menu button { min-height:40px; padding:4px 9px; font-size:.82em; } .setting input[type=range] { width:34%; } }
+  @media (max-width:600px) { #settings, #palmenu, #rulebox { padding:12px 12px; } #settings .menu, #palmenu .menu, #rulebox .menu { bottom:-12px; margin:10px -12px -12px; padding:8px 10px 10px; gap:6px; } #settings .menu button, #rulebox .menu button { min-height:40px; padding:4px 9px; font-size:.82em; } .topcards { gap:4px; } .topcards > div { width:58px; } .setting input[type=range] { width:34%; } }
   /* Friends: one row each, on the menu and over the table. */
   .pal { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); }
   .pal .lamp { width:10px; height:10px; }
@@ -245,6 +259,8 @@
     display:flex; flex-direction:column; align-items:center; gap:6px; pointer-events:none; }
   #dock #status { margin:0; min-height:0; padding:2px 14px; border-radius:999px; background:#041012d9; font-size:1em; }
   #dock #status:empty { display:none; }
+  @media (max-width:1200px) { #dock.wait { bottom:46px; } } /* clear of your name tag */
+  #dock .next { display:flex; flex-direction:column; justify-content:center; gap:8px; max-width:250px; }
   #dock #actions { margin:0; pointer-events:auto; }
   #dock #actions:empty { display:none; }
   #dock.bid #actions { display:grid; grid-template-columns:repeat(7, 46px); gap:5px; padding:7px; border:1px solid var(--brass); border-radius:10px; background:#041012d9; }
@@ -317,6 +333,7 @@
       <div>
         <div id="view-rooms">
           <p class="hint">Pick a briefing room, then take a seat. Partners sit South with North, West with East.</p>
+          <div class="house"><span>Your house rules: <b id="myrules"></b></span><button type="button" id="setrules">Change</button></div>
           <div id="lobbies"></div>
         </div>
         <div id="view-friends" class="hidden"></div>
@@ -348,7 +365,8 @@
             <div class="box"><h3>Settings</h3><p>Press Settings on the menu, the gear at the table, or Esc for volume and music, camera, graphics and gameplay choices. They are remembered in this browser.</p></div>
             <div class="box"><h3>Friends</h3><p>In the online game, swap friend codes on the Friends tab or press the people button at the table. Friends can see when you are online and take a seat beside you.</p></div>
             <div class="box"><h3>Playing a hand</h3><p>Bid how many tricks you will take. Follow the suit led. Spades beat every other suit.</p></div>
-            <div class="box"><h3>Winning</h3><p>First team to 500 wins. Autoplay finds you a seat and deals in computer players if no one is waiting.</p></div>
+            <div class="box"><h3>Winning</h3><p>First team to 500 wins, unless your house rules say otherwise. Autoplay finds you a seat and deals in computer players if no one is waiting.</p></div>
+            <div class="box"><h3>House rules</h3><p>Play Joker Joker Deuce Ace and other house rules: press Change on the Rooms tab. The first player to sit at a table sets its rules, and can change them between games. Jokers and high deuces are spades: they follow spades, trump, and break spades. Autoplay only seats you with players using the same rules.</p></div>
             <div class="box"><h3>Ranks and XP</h3><p>Ranks follow the US Army, Private to General. You earn 2.5 XP for each hand played, 25 for each game won and 5 for each nil made.</p></div>
           </div>
         </div>
@@ -391,12 +409,15 @@
 <script src="/sound.js"></script>
 <script src="/music.js"></script>
 <script src="/settings.js"></script>
+<script src="/rules.js"></script>
 <script src="/friends.js"></script>
 <script src="/holding.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const SUIT = { S: 'spades', H: 'hearts', D: 'diamonds', C: 'clubs' };
 const FACE = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
+const HIGH_CARDS = { S15: 'High 2 of spades', S16: 'High 2 of diamonds, a spade', S17: 'Little Joker, a spade', S18: 'Big Joker, a spade' };
+const cardName = c => HIGH_CARDS[c] || `${FACE[c.slice(1)] || c.slice(1)} of ${SUIT[c[0]]}`;
 const SEATS = ['South', 'West', 'North', 'East'];
 let session = null, stream = null, poll = null, last = '', friends = null;
 
@@ -467,7 +488,21 @@ if (world) {
 } else $('scene').classList.add('flat');
 
 $('gear').onclick = openSettings;
-settings.build({ has3d: !!world, online: !window.SOLO, tryEffects: () => sound.preview(), leave: () => $('leave').click() });
+// The house rules box: your own on the menu, this table's at a table.
+function openRules() {
+  const v = session && lastView, between = !v || v.phase === 'waiting' || v.phase === 'gameover';
+  houseRules.open({
+    rules: v ? v.rules : houseRules.mine, can: between && (!v || v.host === v.you),
+    note: !v ? 'These go with you to any table where you are the first to sit down.'
+      : v.host !== v.you ? `${v.seats[v.host].name} sat down first, so they set the rules at this table.`
+      : between ? 'You sat down first, so you set the rules for this table. They are remembered for next time.'
+      : 'You set the rules for this table. You can change them when this game is over.',
+    done: async rules => v && (await post('/api/action', { ...session, type: 'rules', value: rules })).error,
+  });
+}
+$('setrules').onclick = openRules;
+houseRules.onChange(() => { $('myrules').textContent = houseRules.words(houseRules.mine); });
+settings.build({ rules: { words: () => houseRules.words(session && lastView ? lastView.rules : houseRules.mine), open: () => { settings.close(); openRules(); } }, has3d: !!world, online: !window.SOLO, tryEffects: () => sound.preview(), leave: () => $('leave').click() });
 // Puts every choice into effect: once now, and again whenever one is changed.
 settings.use((want, changed) => {
   const level = want.mute ? 0 : want.master / 100;
@@ -488,11 +523,10 @@ settings.use((want, changed) => {
 // Each card's picture is drawn once and moved into place after that: the portraits are detailed.
 const pictures = new Map();
 function card(c, tag = 'div') {
-  const s = c[0], r = FACE[c.slice(1)] || c.slice(1);
   if (!pictures.has(c)) pictures.set(c, el('div', { innerHTML: cardFace(c) }).firstElementChild);
   const n = el(tag, { className: 'card' });
   n.append(pictures.get(c));
-  n.setAttribute('aria-label', `${r} of ${SUIT[s]}`);
+  n.setAttribute('aria-label', cardName(c));
   if (tag === 'div') n.setAttribute('role', 'img');
   return n;
 }
@@ -581,7 +615,7 @@ new ResizeObserver(() => { if (session && lastView) fan(lastView); }).observe($(
 
 let myAvatar = 0;
 function pickAvatar(i) {
-  myAvatar = PEOPLE[i] ? i : 0;
+  myAvatar = i < AVATARS && PEOPLE[i] ? i : 0;
   store.set('avatar', myAvatar);
   [...$('avatars').children].forEach((b, n) => b.setAttribute('aria-pressed', n === myAvatar));
   // The flat drawing shows at once, the 3D head a moment later.
@@ -637,7 +671,8 @@ async function loadLobbies() {
     const badge = el('span', { className: 'badge' });
     setEmblem(badge, l.id, l.name);
     const row = el('button', { type: 'button' }, badge,
-      el('span', { className: 'rname', textContent: l.name }, el('small', { textContent: l.blurb })),
+      el('span', { className: 'rname', textContent: l.name }, el('small', { textContent: l.blurb }),
+        ...(l.seats.some(Boolean) && houseRules.words(l.rules) !== 'Standard' ? [el('small', { className: 'ruled', textContent: `House rules: ${houseRules.words(l.rules)}` })] : [])),
       el('span', { className: 'state' }, el('span', {}, el('span', { className: 'lamp ' + lamp }), word), el('span', { className: 'dim', textContent: `${count}/4 players` })));
     row.setAttribute('aria-expanded', room === l.id);
     row.onclick = () => { room = room === l.id ? null : l.id; loadLobbies(); };
@@ -726,13 +761,13 @@ function showView(view) {
 for (const b of document.querySelectorAll('.rail [data-view]')) b.onclick = () => showView(b.dataset.view);
 $('face').onclick = () => showView('soldier');
 
-// Autoplay joins the busiest table that has room; on an empty one, computers fill in.
+// Autoplay joins the busiest table that has room and plays your house rules; on an empty one, computers fill in.
 $('autoplay').onclick = async () => {
   await loadLobbies();
   const humans = l => l.seats.filter(s => s && !s.bot).length;
-  const best = rooms.filter(l => humans(l) < 4)
+  const best = rooms.filter(l => humans(l) < 4 && (!humans(l) || houseRules.same(l.rules, houseRules.mine)))
     .sort((a, b) => (humans(b) > 0 && !b.playing) - (humans(a) > 0 && !a.playing) || humans(b) - humans(a))[0];
-  if (!best) { $('error').textContent = 'Every table is full right now.'; return; }
+  if (!best) { $('error').textContent = rooms.some(l => humans(l) < 4) ? 'No open table plays your house rules right now. Pick a room below, or change your rules.' : 'Every table is full right now.'; return; }
   const alone = !humans(best);
   await join(best.id, best.seats.findIndex(s => !s || s.bot));
   if (session && alone) await act('bots');
@@ -741,7 +776,7 @@ $('autoplay').onclick = async () => {
 async function join(lobby, seat) {
   const name = $('name').value.trim();
   remember(name);
-  const out = await post('/api/join', { lobby, seat, name, avatar: myAvatar, pid });
+  const out = await post('/api/join', { lobby, seat, name, avatar: myAvatar, pid, rules: houseRules.mine });
   $('error').textContent = out.error || '';
   if (out.error) { if (!name) $('name').focus(); return; }
   session = { lobby, token: out.token };
@@ -799,6 +834,7 @@ function home(message = '') {
   if (world) world.lookAhead();
   openChat(false);
   settings.close();
+  houseRules.close();
   friends?.close();
   heardAt = null;
   if (stream) stream.close();
@@ -823,6 +859,7 @@ function taker(trick) {
 function render(v) {
   const me = v.you, name = i => v.seats[i] ? v.seats[i].name : 'Open seat';
   const mine = v.turn === me;
+  for (const s of v.seats) if (s?.wears) s.avatar = s.wears; // a computer player with a uniform of his own
   lastView = v;
   if (!v.legal.includes(selected)) selected = null;
   $('title').textContent = v.lobby;
@@ -835,7 +872,7 @@ function render(v) {
     const tricks = figure(v.phase === 'waiting' ? '–' : v.bids[t] === null || v.bids[t + 2] === null ? took : `${took} of ${bid}`, 'Tricks');
     if (v.phase === 'playing' && bid && took >= bid) tricks.className = 'made';
     return el('div', { className: 'team' + (i ? '' : ' us'), title: `${name(t)} & ${name(t + 2)}` },
-      el('b', { textContent: i ? 'Them' : 'Us' }), tricks, figure(v.scores[t], 'Score'), figure(v.bags[t], 'Bags'));
+      el('b', { textContent: i ? 'Them' : 'Us' }), tricks, figure(v.scores[t], 'Score'), ...(v.rules.bags ? [figure(v.bags[t], 'Bags')] : []));
   }));
 
   const spots = [0, 1, 2, 3].map(p => {
@@ -851,7 +888,7 @@ function render(v) {
   $('seats').replaceChildren(...spots);
   const onTable = v.trick.map(t => ({ spot: (t.seat - me + 4) % 4, card: t.card }));
   $('scene').setAttribute('aria-label', v.trick.length
-    ? 'On the table: ' + v.trick.map(t => `${name(t.seat)} played ${FACE[t.card.slice(1)] || t.card.slice(1)} of ${SUIT[t.card[0]]}`).join(', ')
+    ? 'On the table: ' + v.trick.map(t => `${name(t.seat)} played ${cardName(t.card)}`).join(', ')
     : 'The card table. No cards played yet.');
   if (world) {
     world.show({
@@ -862,17 +899,17 @@ function render(v) {
     $('trick').replaceChildren(...v.trick.map(t => card(t.card)));
   }
 
-  const actions = [];
+  const actions = [], ruled = () => el('button', { id: 'tablerules', textContent: `House rules: ${houseRules.words(v.rules)}`, onclick: openRules });
   let status = '';
   if (v.phase === 'waiting') {
     status = 'Waiting for players…';
-    actions.push(el('button', { className: 'primary', textContent: 'Fill empty seats with computer players', onclick: () => act('bots') }));
+    actions.push(el('button', { className: 'primary', textContent: 'Fill empty seats with computer players', onclick: () => act('bots') }), ruled());
   } else if (v.phase === 'bidding') {
     status = mine ? 'Your bid: how many tricks will you take?' : `${name(v.turn)} is bidding…`;
-    if (mine) for (let n = 0; n <= 13; n++) actions.push(el('button', { textContent: n || 'Nil', onclick: () => act('bid', n) }));
+    if (mine) for (let n = v.rules.nil ? 0 : 1; n <= 13; n++) actions.push(el('button', { textContent: n || 'Nil', onclick: () => act('bid', n) }));
   } else if (v.phase === 'playing') {
     status = v.turn === null ? (v.trick.length === 4 ? `${taker(v.trick) === me ? 'You take' : `${name(taker(v.trick)).replace(/ \(computer\)$/, '')} takes`} the trick` : 'Trick complete') : mine ? 'Your turn. Pick a card.' : `${name(v.turn)} is playing…`;
-    if (mine && !v.trick.length && !v.spadesBroken) status += ' Spades are not broken yet.';
+    if (mine && !v.trick.length && !v.spadesBroken && v.rules.lead !== 'any') status += ' Spades are not broken yet.';
   } else {
     status = v.phase === 'handover' ? 'Hand over. Next deal coming up.' : v.winner === me % 2 ? 'Your team wins!' : 'The other team wins.';
     actions.push(el('div', { className: 'results' }, ...teams.map((t, i) => el('div', { className: 'result' + (i ? '' : ' us') },
@@ -880,11 +917,11 @@ function render(v) {
       el('div', { className: 'took', textContent: `Took ${sum(v.tricks, t)} of ${sum(v.bids, t)}` }),
       ...v.summary[t].notes.map(n => el('div', { className: 'dim', textContent: n })),
       el('div', { className: 'total', textContent: `Score ${v.scores[t]}` })))));
-    if (v.phase === 'gameover') actions.push(el('button', { className: 'primary', textContent: 'Play again', onclick: () => act('again') }));
+    if (v.phase === 'gameover') actions.push(el('div', { className: 'next' }, el('button', { className: 'primary', textContent: 'Play again', onclick: () => act('again') }), ruled()));
   }
   $('status').textContent = status;
   $('actions').replaceChildren(...actions);
-  $('dock').className = v.phase === 'bidding' && mine ? 'bid' : v.phase === 'handover' || v.phase === 'gameover' ? 'over' : '';
+  $('dock').className = v.phase === 'bidding' && mine ? 'bid' : v.phase === 'handover' || v.phase === 'gameover' ? 'over' : v.phase === 'waiting' ? 'wait' : '';
 
   fan(v);
 
@@ -954,14 +991,14 @@ loadClans();
 setInterval(() => {
   if (!session && !$('view-clans').classList.contains('hidden')) loadClans();
 }, 3000);
-$('avatars').replaceChildren(...PEOPLE.map((p, i) => {
+$('avatars').replaceChildren(...PEOPLE.slice(0, AVATARS).map((p, i) => {
   const b = el('button', { type: 'button' }, art(avatar(i), 'thumb'), p[0]);
   b.onclick = () => pickAvatar(i);
   return b;
 }));
 // The 3D pictures replace the flat ones one by one once the menu is up: each head has a lot of hair to grow.
 (function develop(i) {
-  if (i < PEOPLE.length) setTimeout(() => { $('avatars').children[i].firstChild.replaceWith(portrait(i, 'thumb')); develop(i + 1); }, 30);
+  if (i < AVATARS) setTimeout(() => { $('avatars').children[i].firstChild.replaceWith(portrait(i, 'thumb')); develop(i + 1); }, 30);
 })(0);
 pickAvatar(store.get('avatar') || 0);
 session = store.get('session');
