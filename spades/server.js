@@ -446,7 +446,7 @@ function schedule(t) {
     const s = t.seats[g.turn];
     let wait = null;
     if (s.bot) wait = g.phase === 'playing' ? PLAY_DELAY : BOT_DELAY;
-    else if (!connected(s)) wait = s.awayAt + AWAY_LIMIT - Date.now();
+    else if (!connected(s)) wait = Math.max(s.awayAt + AWAY_LIMIT - Date.now(), g.phase === 'playing' ? PLAY_DELAY : BOT_DELAY); // covered at the same pace
     if (wait === null) return;
     later(wait, () => {
       if (g.phase === 'bidding') G.bid(g, g.turn, G.botBid(g, g.turn));
@@ -466,6 +466,17 @@ function find(lobby, token) {
   if (!t || typeof token !== 'string' || !token) return {};
   const seat = t.seats.findIndex(s => s && !s.bot && s.token === token);
   return seat < 0 ? {} : { t, seat };
+}
+
+// The seat a player still holds. After a lost connection or a closed window it stays theirs to come back to.
+function heldBy(pid) {
+  if (!PID.test(pid)) return undefined;
+  return [...tables.values()].flatMap(t => t.seats.map((s, seat) => ({ t, seat, s }))).filter(h => h.s && !h.s.bot && h.s.pid === pid)
+    .sort((a, b) => connected(a.s) - connected(b.s) || b.s.since - a.s.since)[0];
+}
+function heldSeat({ pid }) {
+  const h = heldBy(pid);
+  return { held: h ? { lobby: h.t.id, room: h.t.name, token: h.s.token, live: connected(h.s), playing: h.t.game.phase !== 'waiting', alone: !humans(h.t).some(s => s !== h.s && connected(s)) } : null };
 }
 
 // Names with a password, so a player can carry their rank, unit and friends to another browser. What it unlocks is the
@@ -533,7 +544,11 @@ function join({ lobby, name, seat, avatar, pid, rules }) {
   const owner = accounts.get(nameKey(name));
   if (owner && owner.pid !== pid) return { error: 'That call sign has a password. Log in with it, or pick another.' };
   if (!Number.isInteger(seat) || seat < 0 || seat > 3) return { error: 'Pick a seat.' };
+  const before = heldBy(pid);
+  if (before && before.t === t && !connected(before.s)) return { token: before.s.token, seat: before.seat }; // back to your own seat, not a second one
   if (t.seats[seat] && !t.seats[seat].bot) return { error: 'That seat was just taken.' };
+  // Sitting down somewhere else gives up a seat you had dropped out of.
+  for (let h; (h = heldBy(pid)) && !connected(h.s);) { leave(h.t, h.seat); update(h.t); }
   if (!humans(t).length) t.rules = G.cleanRules(rules); // the first to sit brings their house rules
   const token = crypto.randomBytes(18).toString('hex');
   // Your clan comes from the saved roster, which also picks up a new call sign.
@@ -712,7 +727,7 @@ function events(req, res, url) {
 setInterval(() => {
   for (const t of tables.values()) {
     const here = humans(t);
-    for (const s of here) for (const res of s.streams) res.write(': ping\n\n');
+    for (const s of here) for (const res of s.streams) res.write('event: ping\ndata: {}\n\n'); // the page reconnects when these stop coming
     if (!here.length) continue;
     if (t.game.phase === 'waiting') {
       t.seats.forEach((s, i) => {
@@ -764,7 +779,7 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET' && url.pathname === '/api/voice') return send(res, 200, { iceServers: ICE_SERVERS });
   if (req.method === 'GET' && url.pathname === '/api/account') return send(res, 200, { on: ACCOUNTS_ON });
   if (req.method === 'GET' && url.pathname === '/api/events') return events(req, res, url);
-  if (req.method === 'POST' && ['/api/join', '/api/action', '/api/clan', '/api/clans', '/api/member', '/api/stats', '/api/friends', '/api/account'].includes(url.pathname)) {
+  if (req.method === 'POST' && ['/api/join', '/api/action', '/api/clan', '/api/clans', '/api/member', '/api/stats', '/api/friends', '/api/account', '/api/seat'].includes(url.pathname)) {
     let raw = '';
     req.on('data', d => { raw += d; if (raw.length > 24000) req.destroy(); });
     req.on('end', () => {
@@ -778,7 +793,7 @@ const server = http.createServer((req, res) => {
           .then(out => { if (out.pid) out.save = seal(out.pid); send(res, out.error ? 400 : 200, out); });
         return;
       }
-      const out = { '/api/join': join, '/api/action': action, '/api/clan': createClan, '/api/clans': clanList, '/api/member': setClan, '/api/stats': statsFor, '/api/friends': friends }[url.pathname](body);
+      const out = { '/api/join': join, '/api/action': action, '/api/clan': createClan, '/api/clans': clanList, '/api/member': setClan, '/api/stats': statsFor, '/api/friends': friends, '/api/seat': heldSeat }[url.pathname](body);
       if (body.pid && !out.error && !Array.isArray(out)) out.save = seal(body.pid);
       send(res, out.error ? 400 : 200, out);
     });
