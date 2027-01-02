@@ -210,9 +210,9 @@ const world = (() => {
 
   function room(v) {
     const sheets = dress(v.id);
-    briefing.room(r, v.id, sheets, FLOOR);
+    briefing.room(r, v.id, sheets, FLOOR, EYE);
     const art = tex('emblem-' + v.id, emblem(v.id, v.lobby), 1024, 1024, `/insignia/${v.id}.png`);
-    if (art) { r.mood(1); r.draw('plane', '#fff', [-4.6, 1, -7.45], [1.65, 1, 1.65], Math.PI / 2, 0, 0, { tex: art, unlit: .85 }); r.mood(0); }
+    if (art) { r.mood(1); r.draw('plane', '#fff', [-4.5, 1, -7.53], [1.65, 1, 1.65], Math.PI / 2, 0, 0, { tex: art, unlit: .85 }); r.mood(0); }
   }
 
   function table(v) {

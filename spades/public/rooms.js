@@ -189,6 +189,7 @@ const briefing = (() => {
   // Things that hang on the wall. Each is drawn about (0, 0), one unit to a centimetre of the room.
   const shadow = (g, on) => { g.shadowColor = on ? 'rgba(0,0,0,.55)' : 'transparent'; g.shadowBlur = on ? 18 : 0; g.shadowOffsetY = on ? 9 : 0; };
   function frame(g, w, h, fill, wood = '#6f4a22') {
+    if (hung) hung.frames.push([hung.x, hung.y, w, h, wood]);
     shadow(g, true); box(g, -w / 2 - 11, -h / 2 - 11, w + 22, h + 22, wood); shadow(g, false);
     box(g, -w / 2 - 11, -h / 2 - 11, w + 22, 4, 'rgba(255,230,180,.35)');
     box(g, -w / 2 - 3, -h / 2 - 3, w + 6, h + 6, GOLD);
@@ -277,12 +278,11 @@ const briefing = (() => {
     frame(g, w, h, '#a88558');
     for (let x = -w / 2 + 10; x < w / 2; x += 16) for (let y = -h / 2 + 10; y < h / 2; y += 16) oval(g, x, y, 2, 2, '#4a3418');
     shadow(g, true);
-    line(g, [[-90, -50], [-90, 46]], '#7a4a1e', 11); box(g, -114, -66, 48, 20, '#4a4f55'); // hammer
+    shadow(g, false); if (hung) hung.things.push([hung.x, hung.y, 'tools', 0]);
+    for (const [x, y, w, h] of [[-90, -40, 14, 96], [44, -58, 12, 120], [75, -52, 12, 116]]) box(g, x + 3, y + 8, w, h, 'rgba(40,24,8,.35)');
+    shadow(g, true);
     poly(g, [[-52, -58], [6, -10], [-8, 8], [-52, -34]], '#c6ccd2'); box(g, -64, -70, 26, 26, '#8a4a1e'); // saw
     for (let i = 0; i < 9; i++) poly(g, [[-52 + i * 4.9, -34 + i * 4.7], [-50 + i * 4.9, -26 + i * 4.7], [-47 + i * 4.9, -29 + i * 4.7]], '#8a9096');
-    line(g, [[46, -46], [46, 42]], '#9aa2aa', 9); ring(g, 46, -56, 13, 13, '#9aa2aa', 8, -1.1, 4.2); ring(g, 46, 52, 11, 11, '#9aa2aa', 8); // wrench
-    line(g, [[82, -60], [82, 50], [112, 50]], '#c9a44c', 10); // square
-    ring(g, -10, 46, 24, 20, '#c9b078', 7); ring(g, -10, 46, 16, 13, '#b89e66', 6);
     shadow(g, false);
   }
   function helmet(g, kind) {
@@ -384,6 +384,7 @@ const briefing = (() => {
     text(g, 'SEVEN', 0, 52, 17, GOLD, 100);
   }
   function clock(g) {
+    if (hung) hung.things.push([hung.x, hung.y, 'clock', 0]);
     shadow(g, true); oval(g, 0, 0, 56, 56, '#7a5220'); shadow(g, false);
     oval(g, 0, 0, 47, 47, '#f4efdc'); ring(g, 0, 0, 52, 52, GOLD, 4);
     for (let i = 0; i < 12; i++) { const a = (i * Math.PI) / 6; line(g, [[Math.sin(a) * 37, -Math.cos(a) * 37], [Math.sin(a) * 43, -Math.cos(a) * 43]], '#222', i % 3 ? 2 : 5); }
@@ -439,9 +440,9 @@ const briefing = (() => {
   }
   function trenchTools(g) {
     frame(g, 156, 204, '#cdbb92');
+    if (hung) hung.things.push([hung.x, hung.y, 'trench', 0]);
+    g.save(); g.translate(5, 12); for (const k of [-1, 1]) line(g, [[k * 42, -62], [k * -36, 58]], 'rgba(40,24,8,.35)', 12); g.restore();
     shadow(g, true);
-    g.save(); g.rotate(-.55); line(g, [[0, -80], [0, 58]], '#8a5c2a', 10); path(g, 'M-24 56H24L20 92Q0 108 -20 92Z', '#7a8086'); line(g, [[-16, -82], [16, -82]], '#8a5c2a', 9); g.restore();
-    g.save(); g.rotate(.55); line(g, [[0, -76], [0, 80]], '#9a6a32', 10); line(g, [[-46, -58], [0, -80], [46, -58]], '#6a7076', 10); g.restore();
     for (let i = 0; i < 3; i++) ring(g, 0, 26, 56 - i * 9, 26 - i * 4, '#5a564c', 3);
     for (let a = 0; a < TAU; a += .5) { const x = Math.cos(a) * 56, y = 26 + Math.sin(a) * 26; line(g, [[x - 6, y - 6], [x + 6, y + 6]], '#5a564c', 2.5); line(g, [[x + 6, y - 6], [x - 6, y + 6]], '#5a564c', 2.5); }
     shadow(g, false);
@@ -525,26 +526,255 @@ const briefing = (() => {
     box(g, 16, 30, 14, 12, '#1f4f9a'); text(g, 'V-MAIL', 0, 61, 15, '#24466b', 90);
   }
 
-  // What hangs where on the wall behind the player across from you. (x, y) are room units.
+  // ---------- what hangs on the walls ----------
+  // Anything made once for each renderer and kept.
+  const made = (r, key, fn) => { const parts = turnedParts(r); return parts[key] || (parts[key] = fn()); };
+  const cord = (r, color, points, rad = .012, shine = .1) => r.sweep(color, points.map(p => [...p, rad]), shine, { per: 4 });
+  const loop = (rx, ry, z, rad, from = 0, to = TAU, x = 0, y = 0, n = 14) => Array.from({ length: n + 1 }, (_, i) => { const a = from + ((to - from) * i) / n; return [x + Math.cos(a) * rx, y + Math.sin(a) * ry, z, rad]; });
+  // A surface from fn(u, v), its normals worked out from the points beside each point. flip turns them round.
+  const sheet = (r, fn, nu, nv, flip = 1) => r.mesh((u, v) => {
+    const e = .004, a = fn(Math.min(1, u + e), v), b = fn(Math.max(0, u - e), v), c = fn(u, Math.min(1, v + e)), d = fn(u, Math.max(0, v - e));
+    const p = a.map((x, i) => x - b[i]), q = c.map((x, i) => x - d[i]);
+    const n = [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]], len = (Math.hypot(...n) || 1) * flip;
+    return [fn(u, v), n.map(x => x / len)];
+  }, nu, nv);
+
+  // The moulding round a picture w by h centimetres, mitred at the corners: the wood, or the gilt lip inside it.
+  function moulding(r, w, h, lip) {
+    return made(r, 'frame' + lip + w + 'x' + h, () => {
+      const W = w / 200 + (lip ? .035 : .11), H = h / 200 + (lip ? .035 : .11); // [in from the edge, out from the wall]
+      const profile = lip ? [[0, 0], [0, .06], [.012, .068], [.026, .06], [.036, .03], [.036, 0]] : [[0, 0], [0, .055], [.014, .085], [.04, .098], [.062, .09], [.074, .066], [.084, .062], [.084, 0]], n = profile.length - 1;
+      return r.mesh((u, v) => {
+        const i = Math.round(u * 7), side = i >> 1, [cx, cy] = [[-1, 1], [1, 1], [1, -1], [-1, -1]][(side + (i & 1)) % 4], [ox, oy] = [[0, 1], [1, 0], [0, -1], [-1, 0]][side];
+        const j = Math.round(v * n), [inset, out] = profile[j], a = profile[Math.max(0, j - 1)], b = profile[Math.min(n, j + 1)], rise = b[1] - a[1], run = b[0] - a[0], len = Math.hypot(rise, run) || 1;
+        return [[cx * (W - inset), cy * (H - inset), out], [ox * rise / len, oy * rise / len, run / len]];
+      }, 7, n);
+    });
+  }
+
+  const HELMETS = {
+    steel: [[.001, .4], [.1, .392], [.2, .355], [.29, .28], [.35, .17], [.375, .06], [.385, 0], [.42, -.05], [.425, -.065], [.405, -.06], [.36, 0]],
+    brodie: [[.001, .25], [.1, .245], [.2, .215], [.27, .15], [.3, .07], [.33, .03], [.42, .005], [.5, -.03], [.505, -.042], [.42, -.012], [.3, .03]],
+  };
+  const shelf = (r, w, d, y, color = '#6f4a22') => {
+    BLOCK(r, color, 0, y, d / 2, w, .08, d, 0, .3); BLOCK(r, '#4a3018', 0, y - .11, .04, w * .86, .14, .08, 0, .2);
+    for (const x of [-w * .36, w * .36]) r.limb('#4a3018', [x, y - .3, .05], [x, y - .05, d * .72], .03);
+  };
+  // A rope hung up in loops, bound together at the top.
+  const coiled = (r, x, y, rx, ry, turns) => {
+    for (let i = 0; i < turns; i++) { const n = (i * 3) % turns, k = 1 - n * .062; r.draw('rim', ['#c9ad74', '#b2935a', '#bfa169'][i % 3], [x + ((i * 5) % 3 - 1) * .012, y + n * .024, .07 + ((i * 2) % 3) * .05], [rx * k, ry * k, .9 * rx / .3], 0, ((i * 3) % 5 - 2) * .025, .08, { pattern: 1 }); }
+    for (let i = -2; i <= 2; i++) r.draw('ring', '#a68850', [x + i * .034, y + ry * .88, .12], [.1, .1, .25], 0, 0, .08, { pattern: 1, ry: UP });
+  };
+  // A wooden ski, its tip curving up toward +z.
+  const ski = r => made(r, 'ski', () => sheet(r, (u, v) => {
+    const a = u * TAU, y = -1.12 + 2.4 * v, t = Math.max(0, (y - .88) / .4), w = (.078 - .012 * Math.cos(Math.min(1, (y + 1.12) / 2) * TAU)) * Math.sqrt(Math.max(0, 1 - t ** 3)) * Math.min(1, .5 + v * 20);
+    return [Math.cos(a) * w, y, .2 * t * t + Math.sin(a) * .02];
+  }, 16, 48, -1));
+  const hook = (r, y, out = .2) => { r.draw('blob', '#3a2410', [0, y, .01], [.085, .085, .035], 0, 0, .3); r.limb(BRASS, [0, y, .03], [0, y + .03, out], .022); r.draw('blob', BRASS, [0, y + .04, out], [.035, .035, .035], 0, 0, .8); };
+
+  const HUNG = {
+    // A helmet on a bracket, tipped forward a little.
+    helmet(r, tex, t, kind) {
+      BLOCK(r, '#4a2c14', 0, -.08, .035, .22, .46, .07, 0, .3); r.limb('#4a2c14', [0, -.06, .05], [0, .02, .46], .045);
+      if (kind === 'flight') {
+        const hide = '#6a4424', at = [0, .05, .42];
+        r.draw('ball', hide, at, [.33, .37, .35], 0, 0, .3); r.draw('rim', '#4a2c14', at, [.355, .375, .35], 0, 0, .3, { ry: UP });
+        for (const k of [-1, 1]) {
+          r.draw('ball', '#4a2c14', [k * .31, -.04, .44], [.08, .15, .14], 0, 0, .35);
+          r.sweep(hide, [[k * .29, -.02, .5, .09], [k * .27, -.24, .56, .07], [k * .17, -.42, .58, .035], [k * .1, -.54, .56, .018]], .25);
+          r.draw('disc', '#7ab0c8', [k * .14, .2, .8], [.115, 1, .095], UP, 0, .95, { ry: k * .3 }); r.draw('ring', BRASS, [k * .14, .2, .8], [.12, .1, .35], 0, 0, .9, { ry: k * .3 });
+        }
+        r.draw('blob', BRASS, [0, .2, .815], [.04, .025, .02], 0, 0, .8); r.draw('rim', '#1f1710', [0, .2, .42], [.315, .325, .9], UP, 0, .2);
+      } else if (kind === 'deck') {
+        const at = [0, .06, .45];
+        r.draw('ball', '#eceef0', at, [.36, .4, .41], 0, 0, .7); r.draw('ball', '#101823', [0, .07, .61], [.325, .2, .33], 0, 0, .95); r.draw('rim', '#c9a44c', at, [.415, .41, .5], 0, 0, .6, { ry: UP });
+        for (const k of [-1, 1]) { r.draw('ball', '#d4d8dc', [k * .32, -.08, .45], [.09, .16, .16], 0, 0, .5); r.draw('blob', '#1b1b1f', [k * .345, .12, .6], [.03, .05, .05], 0, 0, .5); }
+        r.sweep('#1b1b1f', [[-.3, -.18, .52, .025], [-.18, -.36, .62, .025], [.1, -.38, .64, .025], [.3, -.18, .52, .025]], .2);
+      } else {
+        const dish = kind === 'brodie', net = kind === 'net' && tex.helmetNet, lean = dish ? .75 : .28;
+        r.draw(made(r, 'helmet' + (dish ? 'brodie' : 'steel'), () => r.lathe(HELMETS[dish ? 'brodie' : 'steel'], 64)), net ? '#fff' : { brodie: '#686437', hard: '#b3b56c' }[kind] || '#565c34', [0, dish ? .02 : .04, .48], [1, 1, dish ? 1 : 1.12], lean, 0, net ? .06 : .3, net ? { tex: net } : {});
+        r.sweep('#8a7a4a', dish ? [[-.3, .0, .5, .014], [-.2, -.34, .5, .014], [0, -.48, .5, .014], [.2, -.34, .5, .014], [.3, 0, .5, .014]] : [[-.37, -.02, .5, .016], [-.28, -.27, .6, .016], [-.07, -.4, .64, .016], [.16, -.35, .62, .016], [.37, -.02, .5, .016]], .1);
+      }
+    },
+    propeller(r) {
+      const blade = (y0, y1, pad) => r.mesh((u, v) => {
+        const a = u * TAU, y = y0 + (y1 - y0) * v, q = Math.min(1, Math.abs(y) / .98), tip = Math.sqrt(Math.max(0, 1 - Math.max(0, (q - .86) / .14) ** 2));
+        const w = (.05 + .1 * Math.sin(Math.PI * Math.min(1, .08 + q * .8))) * tip + pad, thick = .055 * (1 - .72 * q) * tip + pad, tw = Math.sign(y) * Math.min(1, q / .2) * (.8 - .5 * q);
+        const c = Math.cos(a), s = Math.sin(a), ct = Math.cos(tw), st = Math.sin(tw), nx = c * thick, nz = s * w, len = Math.hypot(nx, nz) || 1;
+        return [[c * w * ct - s * thick * st, y, .15 + c * w * st + s * thick * ct], [(nx * ct - nz * st) / len, 0, (nx * st + nz * ct) / len]];
+      }, 28, 40);
+      r.draw(made(r, 'blades', () => blade(-.98, .98, 0)), '#8a5524', [0, 0, 0], [1, 1, 1], 0, 0, .6);
+      for (const k of [-1, 1]) r.draw(made(r, 'tip' + k, () => blade(k * .74, k * .982, .004)), '#d8ac50', [0, 0, 0], [1, 1, 1], 0, 0, .8);
+      r.draw('tube', BRASS, [0, 0, .12], [.17, .22, .17], UP, 0, .8); r.draw('disc', BRASS, [0, 0, .231], [.17, 1, .17], UP, 0, .8); r.draw('disc', '#4a3812', [0, 0, .235], [.05, 1, .05], UP, 0, .3);
+      for (let i = 0; i < 6; i++) r.draw('blob', '#6a5420', [Math.cos(i * 1.047) * .11, Math.sin(i * 1.047) * .11, .236], [.02, .02, .014], 0, 0, .7);
+    },
+    parachute(r) {
+      const gores = 8, skirt = .9;
+      const point = (u, v) => { const a = Math.PI * u, s = Math.sin(v * UP), b = Math.abs(Math.sin(u * gores * Math.PI)); return [Math.cos(a) * s * skirt * (1 + .05 * b), .3 + .62 * Math.cos(v * UP) + .07 * v * v * b, .03 + .34 * Math.sin(a) * s * (1 + .12 * b)]; };
+      hook(r, .94, .1);
+      r.draw(made(r, 'canopy', () => sheet(r, point, gores * 10, 16)), '#e6e1cb', [0, 0, 0], [1, 1, 1], 0, 0, .12, { pattern: 1 });
+      for (let i = 0; i <= gores; i++) { const a = (Math.PI * i) / gores; cord(r, '#d8d2b6', [[Math.cos(a) * skirt, .3, .03 + .34 * Math.sin(a)], [Math.cos(a) * .42, -.2, .1 + .12 * Math.sin(a)], [(i - gores / 2) * .012, -.66, .13]], .009); }
+      BLOCK(r, '#5d5a34', 0, -.74, .14, .34, .22, .16, 0, .15); for (const k of [-1, 1]) r.sweep('#6a6438', [[k * .1, -.66, .16, .022], [k * .17, -.84, .18, .022], [k * .08, -1, .14, .022]], .1); r.draw('ring', '#a8adb2', [0, -.74, .23], [.05, .05, .3], 0, 0, .8);
+    },
+    cornet(r) {
+      const gold = '#dfb450';
+      hook(r, .5, .14); cord(r, '#3a2410', [[0, .5, .12], [-.14, .3, .14], [-.3, .09, .14]]); cord(r, '#3a2410', [[0, .5, .12], [.16, .3, .14], [.34, .11, .14]]);
+      r.sweep(gold, [[.69, .06, .14, .25], [.64, .06, .14, .17], [.54, .06, .14, .095], [.36, .06, .14, .05], [.1, .06, .14, .032], [-.3, .06, .14, .026], [-.6, .06, .14, .024]], .9, { cuff: true });
+      r.sweep(gold, [[-.42, .05, .15, .024], [-.52, -.02, .15, .024], [-.5, -.17, .15, .024], [-.36, -.21, .15, .024], [0, -.21, .15, .024], [.2, -.2, .15, .024], [.28, -.1, .15, .024], [.22, .04, .15, .024]], .9);
+      r.sweep('#f0d890', [[-.6, .06, .14, .024], [-.67, .06, .14, .022], [-.74, .06, .14, .048]], .9);
+      for (const x of [-.2, -.05, .1]) { ROD(r, '#e9c566', x, -.06, .16, .055, .36, .9); ROD(r, '#c99c38', x, .15, .16, .018, .1, .9); r.draw('blob', '#f4e4b0', [x, .2, .16], [.042, .016, .042], 0, 0, .8); r.draw('blob', '#c99c38', [x, -.24, .16], [.055, .03, .055], 0, 0, .9); }
+    },
+    snare(r) {
+      shelf(r, 1.3, 1.02, -.46);
+      ROD(r, '#a8242c', 0, -.19, .52, .45, .42, .5); LID(r, '#efe6cc', 0, .03, .52, .45, .2);
+      for (const y of [-.38, .01]) r.draw('ring', BRASS, [0, y, .52], [.455, .455, .5], UP, 0, .8);
+      for (let i = 0; i < 9; i++) { const at = (n, y) => { const a = (n / 9) * Math.PI; return [Math.cos(a) * .475, y, .52 + Math.sin(a) * .475]; }; cord(r, '#efe6cc', [at(i, .0), at(i + .5, -.37), at(i + 1, .0)], .01); }
+      r.sweep('#d8b070', [[-.34, .07, .36, .014], [.3, .07, .66, .024]], .3); r.sweep('#d8b070', [[.36, .07, .34, .014], [-.26, .1, .7, .024]], .3);
+    },
+    gramophone(r) {
+      shelf(r, 1.5, .98, -.72);
+      BLOCK(r, '#6a3a18', .1, -.48, .5, .86, .4, .76, 0, .5); BLOCK(r, '#8a5426', .1, -.27, .5, .92, .05, .82, 0, .5); BLOCK(r, '#c89b4a', .1, -.48, .885, .6, .03, .01, 0, .8);
+      r.draw('tube', '#141317', [.1, -.225, .5], [.33, .03, .33], 0, 0, .8); LID(r, '#17151a', .1, -.208, .5, .33, .8); LID(r, '#a8242c', .1, -.206, .5, .1, .3);
+      r.sweep('#dcb04a', [[-.28, .42, .8, .38], [-.18, .44, .68, .25], [-.02, .45, .5, .15], [.18, .42, .3, .085], [.38, .22, .17, .05], [.44, .04, .16, .045], [.4, -.2, .2, .04]], .9, { cuff: true }); r.draw('ball', '#4a340c', [-.03, .45, .51], [.13, .13, .1], 0, 0, .1);
+      r.limb(BRASS, [.4, -.14, .2], [.22, -.17, .46], .018); r.limb('#8d969f', [.53, -.5, .5], [.68, -.5, .5], .016); r.limb('#8d969f', [.68, -.5, .5], [.68, -.38, .5], .016); r.draw('blob', '#2a1a0c', [.68, -.34, .5], [.03, .05, .03], 0, 0, .4);
+    },
+    uke(r) {
+      const koa = '#b06c2c';
+      hook(r, .92, .2);
+      for (const [y, rad, wide] of [[-.38, .36, 1.06], [.0, .27, 1]]) { r.draw('tube', '#8a4f1e', [0, y, .12], [rad * wide, .16, rad], UP, 0, .6); r.draw('disc', koa, [0, y, .201], [rad * wide, 1, rad], UP, 0, .6); }
+      r.draw('rim', '#e8d0a0', [0, -.2, .204], [.14, .14, .3], 0, 0, .5); r.draw('disc', '#1c0e04', [0, -.2, .206], [.125, 1, .125], UP, 0, .1);
+      BLOCK(r, '#4a2a10', 0, .4, .22, .15, .84, .07, 0, .5); BLOCK(r, '#7a4a1c', 0, .88, .2, .24, .22, .06, 0, .5); BLOCK(r, '#2a1608', 0, -.52, .215, .34, .06, .03, 0, .4);
+      for (let y = .1; y < .8; y += .11) BLOCK(r, '#d8b860', 0, y, .258, .15, .014, .008, 0, .8);
+      for (const x of [-.05, -.017, .017, .05]) cord(r, '#f4ead0', [[x, -.52, .24], [x, .1, .272], [x, .8, .266]], .0045, .5);
+      for (const k of [-1, 1]) for (const y of [.83, .94]) r.draw('blob', '#efe6cc', [k * .15, y, .2], [.035, .024, .024], 0, 0, .6);
+    },
+    clock(r) { // its face is painted on the wall
+      r.draw('ring', '#6a4519', [0, 0, .05], [.53, .53, 1], 0, 0, .5); r.draw('ring', '#d8b050', [0, 0, .07], [.475, .475, .5], 0, 0, .9);
+    },
+    ring(r) {
+      hook(r, .7, .24);
+      r.sweep('#f1f1ea', loop(.5, .5, .17, .135, 0, TAU, 0, 0, 20), .35, { per: 3 });
+      for (let i = 0; i < 4; i++) { const a = i * UP + .55; r.sweep('#c8342c', loop(.5, .5, .17, .14, a, a + .46, 0, 0, 3), .35); }
+      for (let i = 0; i < 4; i++) { const a = i * UP + .78; r.sweep('#d8c9a0', Array.from({ length: 7 }, (_, n) => { const b = a + (n / 6) * UP, k = .655 + .05 * Math.sin((n / 6) * Math.PI); return [Math.cos(b) * k, Math.sin(b) * k, .17, .016]; }), .1); }
+    },
+    rope(r) {
+      hook(r, .56, .26);
+      coiled(r, 0, .0, .36, .52, 7);
+      r.sweep('#c9ad74', [[.16, -.3, .2, .028], [.26, -.6, .2, .028], [.2, -.84, .16, .028]], .1, { pattern: 1 });
+    },
+    iceaxe(r) {
+      hook(r, .62, .16);
+      const x = -.3;
+      r.limb('#9a6a32', [x, -.6, .12], [x, .5, .12], .036, .042); r.sweep('#aab2ba', [[x, -.6, .12, .03], [x, -.8, .12, .006]], .8);
+      r.sweep('#aab2ba', [[x - .34, .4, .12, .008], [x - .2, .5, .12, .026], [x, .54, .12, .04], [x + .18, .51, .12, .036], [x + .3, .47, .12, .02]], .8); r.draw('ball', '#aab2ba', [x + .29, .47, .12], [.045, .012, .09], 0, 0, .8);
+      r.sweep('#a8342c', [[x, .44, .16, .014], [x - .1, .16, .17, .014], [x, .0, .17, .014], [x + .1, .16, .17, .014], [x, .44, .16, .014]], .1);
+      coiled(r, .3, -.02, .25, .44, 6); r.limb(BRASS, [.3, .37, 0], [.3, .4, .24], .022);
+    },
+    skis(r) {
+      for (const k of [-1, 1]) {
+        const a = k * .42, c = Math.cos(a), s = Math.sin(a), z = .1 + (k > 0 ? .07 : 0), at = (d, up = 0) => [-s * d, c * d, z + up];
+        r.draw(ski(r), k > 0 ? '#e8e2cc' : '#dad1b4', [0, 0, z], [1, 1, 1], 0, a, .4); BLOCK(r, '#8a6a3a', 0, 0, .03, .1, .1, .06);
+        r.draw('box', '#3a2a18', at(-.08, .035), [.17, .24, .05], 0, a, .3); r.draw('box', '#a8adb2', at(.07, .045), [.19, .035, .05], 0, a, .8);
+        r.limb('#8a6a3a', [k * .78, .66, .06], [k * -.3, -1.02, .06], .018); r.draw('rim', '#4a3418', [k * -.24, -.92, .07], [.1, .1, .3], UP - .5, k * .5, .2);
+      }
+    },
+    radio(r) {
+      shelf(r, 1.4, .72, -.5);
+      BLOCK(r, '#4f5434', 0, -.06, .36, 1.1, .8, .56, 0, .25); BLOCK(r, '#3c4024', 0, .36, .36, 1.14, .05, .6, 0, .25);
+      BLOCK(r, '#15170f', -.22, .12, .645, .54, .28, .01, 0, .7); cord(r, '#8ee060', [[-.44, .1, .655], [-.36, .18, .655], [-.28, .06, .655], [-.2, .16, .655], [-.1, .1, .655], [0, .12, .655]], .008);
+      for (const x of [.2, .4]) { r.draw('tube', '#17170f', [x, .14, .665], [.075, .05, .075], UP, 0, .6); BLOCK(r, '#e8e2cc', x, .17, .692, .012, .06, .004); }
+      r.draw('disc', '#24261a', [-.26, -.24, .645], [.2, 1, .17], UP, 0, .2); for (const k of [.15, .1, .05]) r.draw('rim', '#5d6244', [-.26, -.24, .65], [k, k * .85, .2], 0, 0, .4);
+      r.sweep('#17170f', [[.2, -.34, .68, .05], [.24, -.27, .7, .026], [.38, -.27, .7, .026], [.44, -.34, .68, .05]], .5); cord(r, '#17170f', [[.44, -.4, .68], [.56, -.62, .6], [.62, -.4, .4], [.5, -.2, .3]], .012);
+      r.sweep('#1c1c18', [[.42, .38, .3, .016], [.5, .8, .24, .008], [.56, 1.16, .2, .005]], .4);
+    },
+    parcels(r) {
+      const SETS = [[-.02, [[-.74, .36, .3, 0], [-.3, .42, .42, 1], [.18, .34, .26, 2], [.18, .28, .2, 0, .26], [.62, .4, .36, 1]]], [-.76, [[-.68, .46, .4, 2], [-.2, .34, .3, 0], [.22, .4, .46, 1], [.7, .38, .28, 2]]]];
+      for (const [y, boxes] of SETS) {
+        shelf(r, 2, .54, y);
+        for (const [x, w, h, c, up = 0] of boxes) {
+          const turn = ((c * 7 + w * 50) % 5 - 2) * .06, mid = y + .04 + up + h / 2;
+          BLOCK(r, ['#b08a56', '#a47c48', '#bd9a68'][c], x, mid, .28, w, h, .36, turn, .05); BLOCK(r, '#5a4020', x, mid, .28, .022, h + .01, .37, turn, .05); BLOCK(r, '#5a4020', x, mid, .28, w + .01, .022, .37, turn, .05);
+          BLOCK(r, '#f2ead2', x - w * .2, mid + h * .22, .466 + turn * w * .2, w * .36, h * .22, .006, turn, 0);
+        }
+      }
+    },
+    pigeonholes(r) { // the letters at the back of each hole are painted
+      const wood = '#8a6436';
+      for (let j = 0; j <= 4; j++) BLOCK(r, wood, 0, -.98 + j * .49, .16, 2.72, .045, .32, 0, .25);
+      for (let i = 0; i <= 6; i++) BLOCK(r, wood, -1.35 + i * .45, 0, .155, .04, 1.98, .31, 0, .25);
+      for (let i = 0; i < 24; i++) if ((i * 7) % 5 < 2) BLOCK(r, ['#f0e8d0', '#e0d0a8', '#cfd8e0'][i % 3], -1.125 + (i % 6) * .45, -.845 + Math.floor(i / 6) * .49 - .03, .17, .3, .2, .05, ((i * 3) % 5 - 2) * .07, 0);
+    },
+    net(r, tex) { if (tex.net) r.draw('plane', '#fff', [0, 0, .14], [2.2, 1, 1.9], UP - .08, 0, 0, { tex: tex.net, unlit: .55 }); },
+    caps(r) {
+      BLOCK(r, '#5a3a1c', 0, .42, .05, 2.3, .2, .1, 0, .3);
+      [-.76, 0, .76].forEach((x, i) => {
+        r.limb('#3a2410', [x, .42, .08], [x, .46, .36], .03); const red = ['#b0242c', '#1f3a78', '#b0242c'][i];
+        r.draw('cap', red, [x, .36, .34], [.25, .26, .28], .2, 0, .15, { pattern: 1 }); r.draw('ball', shade_hex(red, .78), [x, .34, .6], [.21, .022, .2], .3, 0, .2, { pattern: 1 });
+        r.draw('blob', red, [x, .615, .39], [.025, .018, .025], 0, 0, .2); r.draw('blob', '#f2ead2', [x, .47, .6], [.05, .055, .02], -.45, 0, .1);
+      });
+      r.sweep('#d2a05c', [[-1, -.32, .12, .034], [-.94, -.315, .12, .024], [-.4, -.27, .12, .03], [.2, -.22, .12, .058], [.7, -.18, .12, .078], [.96, -.16, .12, .07]], .5);
+      for (const x of [-.72, .5]) { r.limb('#3a2410', [x, -.36, 0], [x, -.34, .2], .025); r.limb('#3a2410', [x, -.34, .2], [x, -.26, .24], .022); }
+      r.draw('ball', '#f3efe0', [.1, -.62, .16], [.1, .1, .1], 0, 0, .25); BLOCK(r, '#5a3a1c', .1, -.74, .16, .26, .05, .3, 0, .3);
+    },
+    phone(r) { // a ship's sound-powered phone
+      BLOCK(r, '#4a525a', 0, .02, .11, .74, 1.1, .2, 0, .5); BLOCK(r, '#e8c46a', 0, .47, .215, .5, .1, .01, 0, .6);
+      r.draw('tube', '#2b3036', [0, .18, .23], [.2, .06, .2], UP, 0, .6); r.draw('ring', '#c9ced4', [0, .18, .26], [.19, .19, .4], 0, 0, .9); r.draw('blob', '#c9ced4', [0, .18, .28], [.06, .06, .04], 0, 0, .9); r.limb('#c9ced4', [0, .18, .29], [.1, .27, .29], .016);
+      r.sweep('#15171b', [[-.2, -.2, .3, .085], [-.22, -.26, .33, .05], [-.1, -.34, .36, .038], [.1, -.34, .36, .038], [.22, -.26, .33, .05], [.2, -.2, .3, .085]], .6); for (const x of [-.14, .14]) BLOCK(r, '#8d969f', x, -.42, .26, .05, .12, .14, 0, .7);
+      cord(r, '#15171b', [[.24, -.28, .3], [.38, -.6, .24], [.2, -.86, .16], [.05, -.7, .12], [.05, -.52, .12]], .018);
+    },
+    trench(r) { // a spade and a pick on their board
+      const lean = (x0, y0, x1, y1) => r.limb('#8a5c2a', [x0, y0, .13], [x1, y1, .13], .036);
+      lean(-.44, .66, .32, -.42); r.draw('ball', '#8a9096', [.43, -.57, .13], [.17, .25, .03], 0, .61, .7); BLOCK(r, '#7a8086', .34, -.44, .13, .09, .12, .07); r.limb('#8a5c2a', [-.56, .58, .13], [-.34, .74, .13], .034);
+      r.limb('#9a6a32', [.42, .6, .2], [-.4, -.66, .2], .036); r.sweep('#737a81', [[.02, .74, .2, .008], [.2, .74, .2, .03], [.43, .61, .2, .05], [.56, .42, .2, .03], [.6, .24, .2, .008]], .7);
+    },
+    tools(r) { // hung on the peg board, whose saw is painted
+      r.limb('#7a4a1e', [-.86, -.44, .09], [-.86, .44, .09], .042); BLOCK(r, '#4a4f55', -.88, .5, .1, .42, .15, .14, 0, .7); r.sweep('#4a4f55', [[-.7, .5, .1, .05], [-.6, .47, .1, .03], [-.52, .4, .1, .012]], .7);
+      r.limb('#9aa2aa', [.46, -.42, .07], [.46, .4, .07], .036); r.sweep('#9aa2aa', loop(.11, .11, .07, .036, -.9, 4, .46, .52, 8), .8); r.draw('ring', '#9aa2aa', [.46, -.52, .07], [.1, .1, .6], 0, 0, .8);
+      BLOCK(r, '#c9a44c', .78, .04, .05, .08, 1.1, .03, 0, .5); BLOCK(r, '#a8adb2', .93, -.47, .05, .28, .08, .03, 0, .8);
+      for (let i = 0; i < 4; i++) r.draw('rim', i % 2 ? '#b2935a' : '#c9b078', [-.06 + (i % 2) * .02, -.44, .05 + i * .03], [.23 - (i % 2) * .02, .19, .7], 0, 0, .1, { pattern: 1 });
+    },
+  };
+  // What painting a wall left to be built on it: the frames, as [x, y, w, h, wood], and the things, as [x, y, name, out].
+  const WALLS = new Map();
+  let hung = null;
+  function thing(g, name, rx, ry, drop = 14, out = 0) { // the shade it casts is painted here
+    if (hung) hung.things.push([hung.x, hung.y, name, out]);
+    g.save(); g.translate(0, drop); g.scale(rx / 100, ry / 100); halo(g, 0, 0, 135, [[0, 'rgba(0,0,0,.5)'], [.55, 'rgba(0,0,0,.34)'], [1, 'rgba(0,0,0,0)']]); g.restore();
+  }
+  function hangings(r, tex, t, { frames, things }, put) {
+    for (const [x, y, w, h, wood] of frames) { put(x, y, 0); r.draw(moulding(r, w, h, 0), wood, [0, 0, 0], [1, 1, 1], 0, 0, .4); r.draw(moulding(r, w, h, 1), GOLD, [0, 0, 0], [1, 1, 1], 0, 0, .8); }
+    for (const [x, y, name, out] of things) { const [what, kind] = name.split(':'); put(x, y, out); HUNG[what](r, tex, t, kind); }
+  }
+  // A steel helmet's net, garnished with strips of cloth.
+  function helmetNet() {
+    const c = canvas(512, 256), g = c.getContext('2d'), rand = seeded(41);
+    box(g, 0, 0, 512, 256, '#50562f');
+    for (let i = -256; i < 512; i += 21.33) { line(g, [[i, 0], [i + 256, 256]], '#2b2c16', 3); line(g, [[i + 256, 0], [i, 256]], '#2b2c16', 3); }
+    for (let i = 0; i < 90; i++) { const x = rand() * 512, y = 30 + rand() * 220, s = rand() < .5 ? 1 : -1; line(g, [[x, y], [x + 16 * s, y + 16]], ['#6a6a38', '#7a6238', '#454d26'][i % 3], 7); }
+    return c;
+  }
+
+  // What hangs where on the wall behind the player across from you. (x, y) are room units. Flat things are painted,
+  // and the rest are built by HUNG.
   function decorate(id, t, at, g, rand) {
     const put = (x, y, fn) => at(x, y, () => fn(g));
-    const E = [-2.35, 1.5], F = [2.35, 1.5], B = [4.6, 1.15], D = [7, 2.85], G = [-4.6, 3.17];
+    const E = [-2.2, 1.5], F = [2.2, 1.5], B = [4.6, 1.15], D = [7.3, 2.9], G = [-4.5, 3.17];
     const sign = (s, color = '#4c3418') => put(...G, () => { frame(g, 196, 62, color); text(g, s, 0, 2, 30, '#f6ecd0', 180); });
     const hang = {
-      easy() { put(...B, () => chart(g, 270, 196, 'NORMANDY · JUNE 1944', rand)); put(...E, () => helmet(g, 'net')); put(...F, () => propeller(g)); put(...D, () => parachute(g)); sign('EASY CO · 2/506'); },
-      tuskegee() { put(...B, () => slate(g, 270, 196, 'ESCORT MISSIONS', ['RAMITELLI - BERLIN', 'PLOIESTI', 'MUNICH', 'VIENNA'])); put(...E, () => helmet(g, 'flight')); put(...F, () => propeller(g)); put(...D, () => { frame(g, 180, 126, '#d9e4ee'); g.save(); g.translate(0, -8); p51(g, '#c62828'); g.restore(); text(g, 'P-51 MUSTANG', 0, 46, 17, '#3b2c14', 160); }); sign('SPIT FIRE', '#8f1d1d'); },
-      hellfighters() { put(...B, () => { frame(g, 270, 196, '#e9dcb8'); text(g, 'THE 369th BAND', 0, -68, 30, '#1f2b4d', 250); text(g, 'LT. JAMES REESE EUROPE', 0, -40, 17, '#7a2a1c', 250); g.save(); g.translate(0, 22); cornet(g); g.restore(); for (const [x, y] of [[-104, 40], [-70, 66], [78, 58], [104, 30]]) { oval(g, x, y, 9, 7, '#1f2b4d'); line(g, [[x + 8, y], [x + 8, y - 30], [x + 18, y - 22]], '#1f2b4d', 3); } }); put(...E, () => cornet(g)); put(...F, () => snare(g)); put(...D, () => gramophone(g)); sign("DON'T TREAD ON ME"); },
-      '442nd'() { put(...B, () => chart(g, 270, 196, 'ITALY · FRANCE 1944', rand)); put(...E, () => uke(g)); put(...F, () => helmet(g, 'net')); put(...D, () => dice(g)); sign('GO FOR BROKE', '#24466b'); },
-      sixtripleeight() { put(...B, () => pigeonholes(g, 270, 196, rand)); put(...E, () => mailPoster(g)); put(...F, () => clock(g)); put(...D, () => parcels(g, rand)); sign('SIX TRIPLE EIGHT', '#4a2f5c'); },
-      bigredone() { put(...D, () => netting(g, 230, 190, rand)); put(...B, () => chart(g, 270, 196, 'OPERATIONS MAP', rand, '#c9bd8e', '#d9d0a4')); put(...E, () => radio(g)); put(...F, () => helmet(g, 'net')); sign('NO MISSION TOO DIFFICULT'); },
-      tenthmountain() { put(...B, () => skis(g)); put(...E, () => iceAxe(g)); put(...F, () => clock(g)); put(...D, () => skiPoster(g)); sign('RIVA RIDGE · 1945', '#2d5570'); },
-      devildogs() { put(...B, () => chart(g, 270, 196, 'BELLEAU WOOD', rand, '#8fa07a', '#d3c394')); put(...E, () => helmet(g, 'brodie')); put(...F, () => bulldog(g)); put(...D, () => trenchTools(g)); sign('TEUFEL HUNDEN', '#7a1d1d'); },
-      blacksheep() { put(...B, () => slate(g, 270, 196, 'SCOREBOARD', ['SORTIES', 'ZEROS DOWNED', 'CAPS EARNED', 'HOME RUNS'])); put(...E, () => propeller(g)); put(...F, () => helmet(g, 'flight')); put(6.9, 2.8, () => { g.scale(1.22, 1.22); caps(g); }); sign('VELLA LAVELLA · 1943'); },
-      jollyrogers() { put(...B, () => statusBoard(g, 270, 196)); put(...E, () => helmet(g, 'deck')); put(...F, () => lifeRingPlain(g)); put(...D, () => pirate(g, 190, 140)); sign('READY ROOM', '#20262e'); },
-      seabees() { put(...B, () => blueprint(g, 270, 196)); put(...E, () => helmet(g, 'hard')); put(...F, () => clock(g)); put(...D, () => pegboard(g, 248, 160)); sign('CONSTRUIMUS BATUIMUS', '#1d4a52'); },
-      greenland() { put(...B, () => chart(g, 270, 196, 'GREENLAND · 1943', rand, '#7fa8c4', '#eef4f6')); put(...E, () => lifeRing(g)); put(...F, () => clock(g)); put(...D, () => rope(g)); sign('GREENLAND PATROL', '#14506b'); },
+      easy() { put(...B, () => chart(g, 270, 196, 'NORMANDY · JUNE 1944', rand)); put(...E, () => thing(g, 'helmet:net', 42, 40)); put(...F, () => thing(g, 'propeller', 17, 90)); put(...D, () => thing(g, 'parachute', 80, 80, 0)); sign('EASY CO · 2/506'); },
+      tuskegee() { put(...B, () => slate(g, 270, 196, 'ESCORT MISSIONS', ['RAMITELLI - BERLIN', 'PLOIESTI', 'MUNICH', 'VIENNA'])); put(...E, () => thing(g, 'helmet:flight', 38, 46)); put(...F, () => thing(g, 'propeller', 17, 90)); put(...D, () => { frame(g, 180, 126, '#d9e4ee'); g.save(); g.translate(0, -8); p51(g, '#c62828'); g.restore(); text(g, 'P-51 MUSTANG', 0, 46, 17, '#3b2c14', 160); }); sign('SPIT FIRE', '#8f1d1d'); },
+      hellfighters() { put(...B, () => { frame(g, 270, 196, '#e9dcb8'); text(g, 'THE 369th BAND', 0, -68, 30, '#1f2b4d', 250); text(g, 'LT. JAMES REESE EUROPE', 0, -40, 17, '#7a2a1c', 250); g.save(); g.translate(0, 22); cornet(g); g.restore(); for (const [x, y] of [[-104, 40], [-70, 66], [78, 58], [104, 30]]) { oval(g, x, y, 9, 7, '#1f2b4d'); line(g, [[x + 8, y], [x + 8, y - 30], [x + 18, y - 22]], '#1f2b4d', 3); } }); put(...E, () => thing(g, 'cornet', 64, 26, 6)); put(...F, () => thing(g, 'snare', 62, 46, 26)); put(...D, () => thing(g, 'gramophone', 76, 70, 20)); sign("DON'T TREAD ON ME"); },
+      '442nd'() { put(...B, () => chart(g, 270, 196, 'ITALY · FRANCE 1944', rand)); put(...E, () => thing(g, 'uke', 36, 76, 20)); put(...F, () => thing(g, 'helmet:net', 42, 40)); put(...D, () => dice(g)); sign('GO FOR BROKE', '#24466b'); },
+      sixtripleeight() { put(...B, () => { pigeonholes(g, 270, 196, rand); hung.things.push([...B, 'pigeonholes', 0]); }); put(...E, () => mailPoster(g)); put(...F, () => clock(g)); put(...D, () => thing(g, 'parcels', 100, 72, 24)); sign('SIX TRIPLE EIGHT', '#4a2f5c'); },
+      bigredone() { put(...D, () => thing(g, 'net', 96, 84, 8)); put(...B, () => chart(g, 270, 196, 'OPERATIONS MAP', rand, '#c9bd8e', '#d9d0a4')); put(...E, () => thing(g, 'radio', 62, 50, 16)); put(...F, () => thing(g, 'helmet:net', 42, 40)); sign('NO MISSION TOO DIFFICULT'); },
+      tenthmountain() { put(4.65, 1.2, () => thing(g, 'skis', 10, 10, 0, .48)); put(...E, () => thing(g, 'iceaxe', 48, 54, 8)); put(...F, () => clock(g)); sign('RIVA RIDGE · 1945', '#2d5570'); },
+      devildogs() { put(...B, () => chart(g, 270, 196, 'BELLEAU WOOD', rand, '#8fa07a', '#d3c394')); put(...E, () => thing(g, 'helmet:brodie', 48, 44)); put(...F, () => bulldog(g)); put(...D, () => trenchTools(g)); sign('TEUFEL HUNDEN', '#7a1d1d'); },
+      blacksheep() { put(...B, () => slate(g, 270, 196, 'SCOREBOARD', ['SORTIES', 'ZEROS DOWNED', 'CAPS EARNED', 'HOME RUNS'])); put(...E, () => thing(g, 'propeller', 17, 90)); put(...F, () => thing(g, 'helmet:flight', 38, 46)); put(...D, () => thing(g, 'caps', 108, 56, 4)); sign('VELLA LAVELLA · 1943'); },
+      jollyrogers() { put(...B, () => statusBoard(g, 270, 196)); put(...E, () => thing(g, 'helmet:deck', 40, 44)); put(...F, () => thing(g, 'phone', 44, 62, 10)); put(...D, () => pirate(g, 190, 140)); sign('READY ROOM', '#20262e'); },
+      seabees() { put(...B, () => blueprint(g, 270, 196)); put(...E, () => thing(g, 'helmet:hard', 42, 40)); put(...F, () => clock(g)); put(...D, () => pegboard(g, 220, 156)); sign('CONSTRUIMUS BATUIMUS', '#1d4a52'); },
+      greenland() { put(...B, () => chart(g, 270, 196, 'GREENLAND · 1943', rand, '#7fa8c4', '#eef4f6')); put(...E, () => thing(g, 'ring', 64, 64, 12)); put(...F, () => clock(g)); put(...D, () => thing(g, 'rope', 40, 60, 10)); sign('GREENLAND PATROL', '#14506b'); },
     };
-    hang[id] ? hang[id]() : hang.easy();
+    hang[id]();
   }
   function lifeRingPlain(g) { // a ship's sound-powered phone
     shadow(g, true); box(g, -38, -56, 76, 112, '#4a525a'); shadow(g, false);
@@ -553,16 +783,30 @@ const briefing = (() => {
     box(g, -28, -52, 56, 12, '#e8c46a'); text(g, '1MC', 0, -46, 11, '#15171b', 50);
   }
 
+  // Panelling below the rail, on walls that would have it. Stone, steel and the rest are only darker there.
+  function panels(g, t, rail) {
+    if (!['plaster', 'planks', 'frost'].includes(t.wall[0])) return;
+    for (let x = 20; x < 2048; x += 150) {
+      const y = rail + 36, w = 112, h = 190;
+      box(g, x, y, w, h, 'rgba(0,0,0,.14)');
+      for (const [d, wide, dark, light] of [[0, 7, 'rgba(0,0,0,.5)', 'rgba(255,225,175,.26)'], [18, 4, 'rgba(255,225,175,.2)', 'rgba(0,0,0,.42)']]) {
+        box(g, x + d, y + d, w - 2 * d, wide, dark); box(g, x + d, y + d, wide, h - 2 * d, dark);
+        box(g, x + d, y + h - d - wide, w - 2 * d, wide, light); box(g, x + w - d - wide, y + d, wide, h - 2 * d, light);
+      }
+    }
+  }
+
   function backWall(id, t, material) {
     const c = canvas(2048, 1024), g = c.getContext('2d'), rand = seeded(91), U = 102.4;
     g.drawImage(material, 0, 0, 2048, 1024);
     // Runs a drawing at a point of the room.
-    const at = (x, y, fn) => { g.save(); g.translate((x + 10) * U, (6.45 - y) * U); g.scale(U / 100, U / 100); fn(); g.restore(); };
+    const at = (x, y, fn) => { hung.x = x; hung.y = y; g.save(); g.translate((x + 10) * U, (6.45 - y) * U); g.scale(U / 100, U / 100); fn(); g.restore(); };
+    hung = { frames: [], things: [] };
     // Low wall panelling, its rail, and a beam overhead.
     const rail = (6.45 + .4) * U;
     box(g, 0, rail, 2048, 1024 - rail, 'rgba(30,16,6,.62)');
     g.globalCompositeOperation = 'screen'; box(g, 0, 0, 2048, rail, 'rgba(255,214,160,.12)'); g.globalCompositeOperation = 'source-over';
-    for (let x = 20; x < 2048; x += 150) { g.strokeStyle = 'rgba(255,220,160,.22)'; g.lineWidth = 4; g.strokeRect(x, rail + 36, 112, 190); }
+    panels(g, t, rail);
     box(g, 0, rail - 7, 2048, 15, '#c89b4a'); box(g, 0, rail + 8, 2048, 8, 'rgba(0,0,0,.5)');
     const beam = (6.45 - 4.2) * U;
     box(g, 0, 0, 2048, beam, '#2a190b'); box(g, 0, beam - 16, 2048, 16, '#4a2e14'); box(g, 0, beam, 2048, 34, fade(g, 0, beam, 0, beam + 34, [[0, 'rgba(0,0,0,.55)'], [1, 'rgba(0,0,0,0)']]));
@@ -576,8 +820,8 @@ const briefing = (() => {
     }
     decorate(id, t, at, g, rand);
     at(0, 3.22, () => banner(g, t));
-    at(4.65, 3.17, () => flag(g, 190, 100, t.stars));
-    at(-4.6, 1, () => { frame(g, 290, 196, '#c89b4a'); box(g, -132, -84, 264, 168, '#1c281a'); });
+    at(...(id === 'tenthmountain' ? [7.3, 2.95] : [4.65, 3.17]), () => flag(g, 190, 100, t.stars)); // the chimney has its place there
+    at(-4.5, 1, () => { frame(g, 250, 196, '#c89b4a'); box(g, -119, -92, 238, 184, '#1c281a'); });
     // Darker toward the corners, so the eye stays on the table.
     box(g, 0, 0, 2048, 1024, fade(g, 0, 0, 2048, 0, [[0, 'rgba(0,0,0,.42)'], [.22, 'rgba(0,0,0,0)'], [.78, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,.42)']]));
     // The window is cut right through, like those in the side walls, so that it shows the same land as they do.
@@ -588,6 +832,7 @@ const briefing = (() => {
       g.globalCompositeOperation = 'destination-out'; oval(g, 0, 0, r, r, '#000');
     });
     else g.clearRect((PANE.x0 + 10) * U, (6.45 - PANE.y1) * U, (PANE.x1 - PANE.x0) * U, (PANE.y1 - PANE.y0) * U);
+    WALLS.set(id, { back: hung }); hung = null;
     return c;
   }
 
@@ -596,12 +841,12 @@ const briefing = (() => {
   // right), and what hangs above it.
   const LAYOUTS = {
     easy: { door: 1, far: ['bunk', 'shelves'], near: ['footlockers', 'desk'], art: ['flag', 'jump', 'bonds', 'clock'], net: true },
-    tuskegee: { door: -1, far: ['lockers', 'bunk'], near: ['engine', 'desk'], art: ['wings', 'flag', 'propeller', 'bonds'] },
+    tuskegee: { door: -1, far: ['lockers', 'bunk'], near: ['engine', 'desk'], art: ['wings', 'flag', 'map', 'bonds'] },
     hellfighters: { door: 1, far: ['piano', 'rack'], near: ['bandstand', 'shelves'], art: ['music', 'flag', 'clock', 'bonds'] },
-    '442nd': { door: -1, far: ['bunk', 'shelves'], near: ['footlockers', 'stove'], art: ['flag', 'mail', 'clock', 'map'] },
-    sixtripleeight: { door: 1, far: ['mailwall', 'parcels'], near: ['sacks', 'desk'], art: ['mail', 'clock', 'flag', 'bonds'] },
+    '442nd': { door: -1, far: ['bunk', 'shelves'], near: ['footlockers', 'stove'], art: ['flag', 'bonds', 'map', 'clock'] },
+    sixtripleeight: { door: 1, far: ['mailwall', 'parcels'], near: ['sacks', 'desk'], art: ['bonds', 'clock', 'map', 'mail'] },
     bigredone: { door: -1, far: ['desk', 'bunk'], near: ['ammo', 'bags'], art: ['map', 'flag', 'bonds', 'clock'], net: true },
-    tenthmountain: { door: 1, far: ['bunk', 'shelves'], near: ['skirack', 'stove'], art: ['flag', 'alps', 'propeller', 'clock'] },
+    tenthmountain: { door: 1, far: ['bunk', 'shelves'], near: ['skirack', 'stove'], art: ['map', 'bonds', 'alps', 'clock'] },
     devildogs: { door: -1, far: ['bags', 'workbench'], near: ['ammo', 'footlockers'], art: ['map', 'bonds', 'flag', 'tools'], net: true },
     blacksheep: { door: 1, far: ['bar', 'bunk'], near: ['palm', 'drums'], art: ['flag', 'wings', 'map', 'propeller'] },
     jollyrogers: { door: -1, far: ['lockers', 'chairs'], near: ['rack', 'desk'], art: ['flag', 'wings', 'clock', 'map'] },
@@ -611,11 +856,11 @@ const briefing = (() => {
   // Smaller kit left standing on the floor between the table and the walls: left far, left near, right far, right near.
   const KIT = {
     easy: ['duffels', 'cratelamp', 'stool', 'jerrycans'], tuskegee: ['jerrycans', 'stool', 'cratelamp', 'duffels'],
-    hellfighters: ['stool', 'duffels', 'cratelamp', 'jerrycans'], '442nd': ['cratelamp', 'duffels', 'stool', 'firewood'],
+    hellfighters: ['cratelamp', 'duffels', 'stool', 'jerrycans'], '442nd': ['cratelamp', 'duffels', 'stool', 'firewood'],
     sixtripleeight: ['mailbags', 'stool', 'cratelamp', 'mailbags'], bigredone: ['jerrycans', 'cratelamp', 'duffels', 'stool'],
     tenthmountain: ['firewood', 'duffels', 'cratelamp', 'stool'], devildogs: ['cratelamp', 'jerrycans', 'duffels', 'stool'],
-    blacksheep: ['stool', 'cratelamp', 'jerrycans', 'duffels'], jollyrogers: ['duffels', 'coil', 'cratelamp', 'coil'],
-    seabees: ['jerrycans', 'coil', 'cratelamp', 'stool'], greenland: ['coil', 'cratelamp', 'duffels', 'firewood'],
+    blacksheep: [null, 'cratelamp', 'jerrycans', 'duffels'], jollyrogers: ['coil', 'duffels', 'cratelamp', 'coil'], // the bar has stools of its own
+    seabees: ['jerrycans', 'stool', 'cratelamp', 'coil'], greenland: ['coil', 'cratelamp', 'duffels', 'firewood'],
   };
   const layout = id => LAYOUTS[id] || LAYOUTS.easy;
   // The openings, along the wall (z) and up it (y).
@@ -681,31 +926,36 @@ const briefing = (() => {
     clock: g => clock(g),
     map: (g, t, rand) => chart(g, 230, 164, 'SECTOR MAP', rand),
     music: g => { frame(g, 190, 130, '#e9dcb8'); text(g, 'HARLEM HELLFIGHTERS', 0, -38, 19, '#1f2b4d', 176); text(g, 'JAZZ BAND', 0, 0, 34, '#7a2a1c', 170); text(g, 'ONE NIGHT ONLY', 0, 36, 18, '#1f2b4d', 170); },
-    propeller: g => propeller(g),
+    propeller: g => thing(g, 'propeller', 17, 90),
     tools: g => trenchTools(g),
-    ring: g => lifeRing(g),
+    ring: g => thing(g, 'ring', 64, 64, 12),
   };
+  const HELMET = { easy: 'net', tuskegee: 'flight', hellfighters: 'brodie', '442nd': 'net', bigredone: 'net', devildogs: 'brodie', blacksheep: 'flight', jollyrogers: 'deck', seabees: 'hard' };
 
   // A side wall, painted like the back one. Holes are cut for the door or the window.
   function sideWall(id, t, material, k, plan) {
     const c = canvas(2048, 1024), g = c.getContext('2d'), rand = seeded(k > 0 ? 71 : 67), U = 102.4;
     const px = z => (k > 0 ? z + 10 : 10 - z) * U, py = y => (6.45 - y) * U;
-    const at = (z, y, fn) => { g.save(); g.translate(px(z), py(y)); g.scale(U / 100, U / 100); fn(); g.restore(); };
+    hung = { frames: [], things: [] };
+    const at = (z, y, fn) => { hung.x = z; hung.y = y; g.save(); g.translate(px(z), py(y)); g.scale(U / 100, U / 100); fn(); g.restore(); };
     g.drawImage(material, 0, 0, 2048, 1024);
     const rail = py(-.4);
     box(g, 0, rail, 2048, 1024 - rail, 'rgba(30,16,6,.6)');
-    for (let x = 20; x < 2048; x += 150) { g.strokeStyle = 'rgba(255,220,160,.2)'; g.lineWidth = 4; g.strokeRect(x, rail + 36, 112, 190); }
+    panels(g, t, rail);
     box(g, 0, rail - 7, 2048, 15, '#c89b4a'); box(g, 0, rail + 8, 2048, 8, 'rgba(0,0,0,.5)');
     const beam = py(4.5);
     box(g, 0, 0, 2048, beam, '#2a190b'); box(g, 0, beam - 16, 2048, 16, '#4a2e14');
     for (let x = 90; x < 2048; x += 205) box(g, x, 0, 30, beam, '#3c2510');
     const [farArt, nearArt] = k < 0 ? [plan.art[0], plan.art[1]] : [plan.art[2], plan.art[3]];
     at(-4.9, 2.55, () => ART[farArt](g, t, rand));
-    at(2.3, 2.2, () => ART[nearArt](g, t, rand));
+    at(6.3, 2.55, () => ART[k < 0 ? plan.art[2] : plan.art[0]](g, t, rand)); // beside your own chair, seen when you turn your head
+    const near = plan.near[k < 0 ? 0 : 1];
+    at(near === 'stove' ? 1.55 : 2.3, near === 'skirack' ? 2.95 : 2.35, () => ART[nearArt](g, t, rand)); // clear of the stove pipe, and over the skis
     at(-.9, 3.3, () => { frame(g, 220, 62, t.color); text(g, k > 0 ? t.stencil : t.motto, 0, 2, 30, '#f6ecd0', 200); });
-    for (const z of [-7.15, 3.7]) at(z, 2.1, () => { peg(g); line(g, [[0, 0], [-16, 46]], '#3a2410', 3); line(g, [[0, 0], [16, 46]], '#3a2410', 3); oval(g, 0, 54, 34, 24, '#565a34', Math.PI, TAU); box(g, -36, 52, 72, 7, '#3c4024'); });
+    at(-6.68, 2.35, () => thing(g, `helmet:${HELMET[id] || 'steel'}`, 40, 40));
     const hole = k === plan.door ? DOOR : WINDOW;
     g.clearRect(Math.min(px(hole.z0), px(hole.z1)), py(hole.y1), (hole.z1 - hole.z0) * U, (hole.y1 - hole.y0) * U);
+    WALLS.get(id)[k < 0 ? 'left' : 'right'] = hung; hung = null;
     return c;
   }
 
@@ -985,6 +1235,9 @@ const briefing = (() => {
     for (const [name, k] of [['left', -1], ['right', 1]]) sheets[name] = sideWall(THEMES[id] ? id : 'easy', t, material(2048, 1024, 102.4, t.wall, k > 0 ? 53 : 37), k, plan);
     Object.assign(sheets, { ...outlook(id), shadow: blot('0,0,0', .62), glow: blot('255,190,100', .5), spill: spill(DAY[t.view]), pennant: pennant(t) });
     if (plan.net) sheets.net = netSheet();
+    if (['easy', '442nd', 'bigredone'].includes(THEMES[id] ? id : 'easy')) sheets.helmetNet = helmetNet();
+    if (t.stock.includes('barrels')) sheets.staves = material(1024, 256, 110, ['planks', '#8a5a2e'], 19);
+    if (t.stock.includes('hearth')) sheets.chimney = material(512, 1024, 200, ['stone', '#8f877a'], 23);
     if (t.rug) sheets.rug = rug(t.rug);
     if (t.stock.includes('sacks')) sheets.label = mailLabel();
     if (t.stock.includes('bassdrum')) sheets.drumhead = drumhead();
@@ -1010,11 +1263,12 @@ const briefing = (() => {
       };
       one(-.62, 0, 0, '#56603a'); one(.62, 0, .2, '#6a3d2a'); one(0, 1.62, 0, '#4c5534');
     },
-    barrels(r) {
+    barrels(r, tex) {
+      const shape = made(r, 'barrel', () => r.lathe([[.44, 1.55], [.445, 1.6], [.485, 1.6], [.5, 1.52], [.56, 1.28], [.605, 1.02], [.62, .8], [.605, .58], [.56, .32], [.5, .08], [.48, 0]], 64));
       const one = (x, y, z) => {
-        r.draw('ball', '#7a4f28', [x, y + .8, z], [.64, .98, .64], 0, 0, .2);
-        r.draw('disc', '#5a3618', [x, y + 1.6, z], [.42, 1, .42]); r.draw('tube', '#7a4f28', [x, y + 1.5, z], [.45, .2, .45]);
-        for (const [h, w] of [[.3, .55], [.6, .645], [1, .645], [1.3, .56]]) r.draw('tube', '#33302a', [x, y + h, z], [w, .07, w], 0, 0, .5);
+        r.draw(shape, '#fff', [x, y, z], [1, 1, 1], 0, 0, .2, { tex: tex.staves }); r.draw('disc', '#8a5c30', [x, y + 1.555, z], [.45, 1, .45], 0, 0, .1);
+        for (const [h, w] of [[.1, .517], [.42, .588], [1.18, .588], [1.5, .517]]) r.draw('tube', '#3a3630', [x, y + h, z], [w, .085, w], 0, 0, .6);
+        r.draw('tube', '#4a2c14', [x, y + .8, z + .62], [.05, .05, .05], UP, 0, .2);
       };
       one(-.66, 0, 0); one(.66, 0, .1); one(0, 1.6, 0);
     },
@@ -1061,13 +1315,15 @@ const briefing = (() => {
       for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU; r.draw('ball', BRASS, [Math.cos(a) * 1.11, 1.15 + Math.sin(a) * 1.11, 0], [.05, .05, .3], 0, 0, .8); }
       for (const x of [-.6, .6]) r.draw('box', WOOD, [x, .12, 0], [.3, .24, 1], 0, 0, .1);
     },
-    hearth(r) {
+    hearth(r, tex) {
       // A stone fireplace with its fire raised high enough to be seen over the table.
       for (let j = 0; j < 8; j++) for (let i = -2; i <= 2; i++) {
         if (j >= 3 && j < 7 && Math.abs(i) < 2) continue;
         r.draw('box', ['#8b8376', '#9a9284', '#777064'][(i * 2 + j * 5 + 20) % 3], [i * .48 + (j % 2 ? .06 : -.06), .17 + j * .33, 0], [.46, .31, .6], 0, 0, .05, { pattern: 1 });
       }
       r.draw('box', '#160b06', [0, 1.66, -.2], [1.4, 1.34, .1]);
+      r.draw('box', '#fff', [0, 6.3, -.1], [2.3, 7.1, .46], 0, 0, .05, { tex: tex.chimney });
+      r.draw('box', '#6d675c', [0, .06, .6], [2.9, .12, 1.1], 0, 0, .1, { pattern: 1 });
       r.draw('box', '#5a3a1c', [0, 2.73, .06], [2.75, .18, .8], 0, 0, .3);
       for (const [x, k] of [[-.34, 0], [.34, 1]]) r.limb('#3a2010', [x - .3, 1.08, .2 - k * .2], [x + .3, 1.18, .1 + k * .2], .1);
       for (const [x, h, w, color] of [[-.28, .5, .17, '#ff7a1a'], [.08, .76, .22, '#ff9420'], [.36, .42, .15, '#ff7a1a'], [-.04, .42, .14, '#ffd25a'], [.2, .28, .1, '#ffe9a0']]) {
@@ -1197,7 +1453,8 @@ const briefing = (() => {
   const ROD = (r, color, x, y, z, rad, tall, shine = .2) => r.draw('tube', color, [x, y, z], [rad, tall, rad], 0, 0, shine);
   const LID = (r, color, x, y, z, rad, shine = .2) => r.draw('disc', color, [x, y, z], [rad, 1, rad], 0, 0, shine);
   const BULB = (r, color, at, w, h = w, d = w) => r.draw('blob', color, at, [w, h, d], 0, 0, 0, { unlit: 1 });
-  const helmetAt = (r, x, y, z, color = '#565c34') => { r.draw('cap', color, [x, y, z], [.34, .3, .36], 0, 0, .25); ROD(r, '#3c4024', x, y + .02, z, .36, .05); };
+  const helmetAt = (r, x, y, z, color = '#565c34') => r.draw(made(r, 'helmetsteel', () => r.lathe(HELMETS.steel, 64)), color, [x, y + .06, z], [.86, .8, .92], 0, 0, .3);
+  const shade_hex = (hex, k) => '#' + [1, 3, 5].map(i => Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * k)).toString(16).padStart(2, '0')).join('');
   const bottle = (r, x, y, z, color) => { ROD(r, color, x, y + .2, z, .09, .4, .9); ROD(r, color, x, y + .5, z, .035, .2, .9); LID(r, color, x, y + .4, z, .09); };
 
   const FURNITURE = {
@@ -1238,7 +1495,7 @@ const briefing = (() => {
       r.draw('cone', '#35502c', [.66, 3.18, .84], [.3, .28, .3], 0, 0, .5); BULB(r, '#ffe2a0', [.66, 3.04, .84], .09);
       for (const [x, z, a] of [[.1, 1.1, .3], [.55, 1.2, -.2], [-1, 1.15, .1]]) BLOCK(r, '#e8e0c4', x, 2.25, z, .62, .012, .44, a, 0);
       ROD(r, '#2f5c8a', 1.25, 2.4, 1.1, .11, .26, .5);
-      BLOCK(r, '#4a2c14', -.2, 1.2, 2.05, .9, .14, .8); for (const x of [-.55, .15]) for (const z of [1.75, 2.35]) BLOCK(r, '#3a2410', x, .58, z, .1, 1.15, .1);
+      BLOCK(r, '#4a2c14', -.45, 1.2, 1.55, .9, .14, .8); for (const x of [-.8, -.1]) for (const z of [1.25, 1.85]) BLOCK(r, '#3a2410', x, .58, z, .1, 1.15, .1); // the stool, pushed in
     },
     stove(r) {
       for (const [x, z] of [[-.4, .6], [.4, .6], [-.4, 1.25], [.4, 1.25]]) r.limb('#1d1c1a', [x, 0, z], [x * .8, .5, z], .07);
@@ -1264,12 +1521,14 @@ const briefing = (() => {
     rack(r, tex, t) {
       BLOCK(r, '#5a3c1e', 0, 3.5, .14, 3.4, .2, .14); BLOCK(r, '#6b4a26', 0, 4.05, .36, 3.4, .08, .66);
       [-1.1, 0, 1.1].forEach((x, i) => {
-        const coat = ['#5a5f38', '#7a6a44', '#4a5432'][i];
-        r.draw('blob', coat, [x, 3.02, .36], [.45, .3, .2], 0, 0, .05, { pattern: 1 });
-        BLOCK(r, coat, x, 2.3, .34, .72, 1.5, .28);
-        for (const k of [-1, 1]) r.limb(coat, [x + k * .4, 3.05, .36], [x + k * .52, 1.75, .42], .14, .1);
-        BLOCK(r, '#33361f', x, 2.3, .49, .03, 1.45, .01); BLOCK(r, BRASS, x, 1.56, .5, .74, .09, .02);
-        helmetAt(r, x, 4.12, .38);
+        const coat = (t.view === 'sea' ? ['#25335a', '#6a5a38', '#2b3a63'] : ['#5a5f38', '#7a6a44', '#4a5432'])[i];
+        r.draw(made(r, 'coat', () => r.lathe([[.05, .02], [.1, 0], [.24, -.06], [.36, -.15], [.41, -.3], [.4, -.6], [.37, -.95], [.41, -1.35], [.47, -1.85], [.46, -1.88], [.3, -1.86]], 40)), coat, [x, 3.28, .36], [1, 1, .46], 0, 0, .05, { pattern: 1 });
+        for (const k of [-1, 1]) r.sweep(coat, [[x + k * .3, 3.1, .36, .13], [x + k * .43, 2.8, .38, .125], [x + k * .48, 2.3, .42, .115], [x + k * .46, 1.9, .47, .1]], .05, { pattern: 1, mouth: '#1c1a10' });
+        r.sweep('#c9ced4', [[x, 3.24, .36, .014], [x, 3.36, .3, .014], [x, 3.44, .24, .014]], .8); // its hanger
+        for (const k of [-1, 1]) r.sweep(shade_hex(coat, 1.18), [[x + k * .05, 3.27, .43, .03], [x + k * .13, 3.1, .52, .04], [x + k * .03, 2.86, .55, .016]], .05, { pattern: 1 });
+        for (const y of [2.72, 2.5, 2.28, 2.06]) r.draw('blob', BRASS, [x + .04, y, .555 - (2.72 - y) * .01], [.022, .022, .014], 0, 0, .8);
+        BLOCK(r, '#2c2f1a', x, 2.36, .36, .78, .08, .37, 0, .3); BLOCK(r, BRASS, x, 2.36, .55, .1, .1, .02, 0, .8);
+        helmetAt(r, x, 4.12, .38, t.view === 'sea' ? '#7d868f' : undefined);
         for (const k of [-.22, .22]) { BLOCK(r, '#2a1c10', x + k, .36, .5, .28, .72, .34); BLOCK(r, '#2a1c10', x + k, .14, .78, .3, .28, .34); }
       });
     },
@@ -1280,7 +1539,7 @@ const briefing = (() => {
       for (const x of [-1.6, 1.6]) BLOCK(r, '#2a1408', x, .8, 1.25, .16, 1.6, .2, 0, .6);
       if (tex.music) r.draw('plane', '#fff', [0, 2.35, .93], [.9, 1, .66], UP - .15, 0, 0, { tex: tex.music, unlit: .4 });
       for (const x of [-1.2, 1.2]) { ROD(r, BRASS, x, 3.36, .55, .07, .3, .8); BULB(r, '#ffdc90', [x, 3.62, .55], .08, .13, .08); }
-      ROD(r, '#4a2c14', .2, 1.25, 2.1, .46, .18); LID(r, '#7a1d1d', .2, 1.35, 2.1, .46); ROD(r, '#3a2410', .2, .6, 2.1, .1, 1.2);
+      ROD(r, '#4a2c14', .2, 1.25, 1.9, .42, .18); LID(r, '#7a1d1d', .2, 1.35, 1.9, .42); ROD(r, '#3a2410', .2, .6, 1.9, .1, 1.2); ROD(r, '#3a2410', .2, .05, 1.9, .3, .1);
     },
     bar(r, tex, t) {
       for (let i = 0; i < 14; i++) ROD(r, i % 2 ? '#b99453' : '#a8844a', -1.82 + i * .28, 1.05, 2, .14, 2.1, .3);
@@ -1304,9 +1563,13 @@ const briefing = (() => {
     },
     skirack(r) {
       for (const y of [.35, 3.1]) BLOCK(r, '#5a3c1e', 0, y, .4, 3.2, .16, .3);
-      for (let i = 0; i < 6; i++) { const x = -1.3 + i * .5 + (i % 2) * -.12, c = i < 2 ? '#e8e2cc' : i < 4 ? '#c8342c' : '#d9d3bc'; r.limb(c, [x, .05, .75], [x, 4.3, .34], .07, .05); BLOCK(r, '#3a2a18', x, 2.1, .62, .18, .3, .1); }
+      for (let i = 0; i < 6; i++) { const x = -1.3 + i * .5 + (i % 2) * -.24, c = i < 2 ? '#e8e2cc' : i < 4 ? '#b8342c' : '#d9d3bc', back = y => .76 - y * .082; r.draw(ski(r), c, [x, 2.05, back(2.05)], [1.15, 1.8, 1], -.082, 0, .45); r.draw('box', '#3a2a18', [x, 1.9, back(1.9) + .03], [.19, .34, .06], -.082, 0, .3); r.draw('box', '#a8adb2', [x, 2.12, back(2.12) + .045], [.22, .04, .05], -.082, 0, .8); }
       for (const x of [-1.75, 1.75]) { r.limb('#8a6a3a', [x, 0, .9], [x * .93, 3.3, .35], .035); r.draw('ring', '#3a2410', [x, .3, .86], [.18, .18, .3], UP, 0, .3); }
-      for (const x of [-.5, .5]) r.draw('ring', '#7a4a1e', [x, 4.75, .2], [.34, .62, .6], 0, x * .4, .3);
+      for (const k of [-1, 1]) { // snowshoes, laced
+        const x = k * .5, y0 = 4.72; r.draw('ring', '#7a4a1e', [x, y0, .2], [.3, .58, .35], 0, 0, .4); r.limb('#7a4a1e', [x, y0 - .56, .2], [x, y0 - .84, .2], .03);
+        for (let n = -3; n <= 3; n++) { const half = .29 * Math.sqrt(1 - (n * .145 / .58) ** 2); cord(r, '#dcc690', [[x - half, y0 + n * .145, .2], [x + half, y0 + n * .145 + .03, .2]], .011); }
+        for (const dx of [-.14, 0, .14]) cord(r, '#dcc690', [[x + dx, y0 - .57 * Math.sqrt(1 - (dx / .3) ** 2), .2], [x + dx, y0 + .57 * Math.sqrt(1 - (dx / .3) ** 2), .2]], .011);
+      }
     },
     mailwall(r) {
       BLOCK(r, '#5a3c1e', 0, 2.3, .18, 3.9, 4.1, .24);
@@ -1347,11 +1610,15 @@ const briefing = (() => {
       }
     },
     duffels(r) {
-      [[-.45, .7, 1.5, '#4f5a30'], [.35, .55, 1.3, '#5a5434'], [.05, 1.2, 1.05, '#47522c']].forEach(([x, z, tall, c]) => {
-        ROD(r, c, x, tall / 2, z, .36, tall, .1); r.draw('blob', c, [x, tall, z], [.36, .2, .36], 0, 0, .1); r.draw('blob', c, [x, .08, z], [.38, .14, .38], 0, 0, .1);
-        ROD(r, '#2c3018', x, tall * .62, z, .375, .07); BLOCK(r, '#e8e2cc', x, tall * .42, z + .365, .26, .14, .01);
-        r.draw('ring', '#8a8f70', [x, tall + .17, z], [.11, .11, .3], 0, 0, .7);
-      });
+      // two kit bags standing, soft and leaning, and one lying in front of them
+      const cloth = { pattern: 1 }, strap = '#a39562';
+      for (const [x, z, tall, lean, c] of [[-.42, .62, 1.5, .1, '#4f5a30'], [.42, .55, 1.32, -.12, '#5d5736']]) {
+        r.sweep(c, [[x, .05, z, .3], [x, .14, z, .37], [x + lean * .2, tall * .36, z, .345], [x + lean * .5, tall * .62, z, .36], [x + lean * .9, tall * .86, z, .32], [x + lean * 1.1, tall * .97, z, .17], [x + lean * 1.2, tall * 1.04, z, .1], [x + lean * 1.3, tall * 1.13, z, .15], [x + lean * 1.3, tall * 1.17, z, .07]], .06, cloth);
+        r.draw('rim', '#c9c19a', [x + lean * 1.18, tall * 1.03, z], [.11, .11, .9], UP, 0, .2);
+        r.sweep(strap, [[x + lean * 1.1, tall * .98, z + .14, .024], [x + lean + .05, tall * .8, z + .36, .026], [x + lean * .4 + .07, tall * .46, z + .385, .026], [x + .05, .18, z + .375, .026]], .1, cloth);
+      }
+      r.sweep('#47522c', [[-.78, .26, 1.3, .2], [-.72, .29, 1.3, .27], [-.3, .28, 1.33, .3], [.2, .28, 1.36, .29], [.5, .27, 1.38, .25], [.62, .26, 1.39, .11], [.7, .27, 1.4, .09], [.78, .28, 1.41, .14]], .06, cloth);
+      r.sweep(strap, [[-.7, .46, 1.46, .024], [-.35, .6, 1.5, .024], [.15, .6, 1.52, .024], [.5, .44, 1.5, .024]], .1, cloth);
     },
     cratelamp(r, tex) {
       r.draw('box', '#fff', [0, .6, .8], [1.2, 1.2, 1.2], 0, 0, .1, { tex: tex.crate, ry: .2 });
@@ -1368,8 +1635,14 @@ const briefing = (() => {
     },
     jerrycans(r) {
       [[-.5, .65, .1], [.05, .7, -.08], [.6, .95, .3]].forEach(([x, z, a], i) => {
-        BLOCK(r, i === 2 ? '#8a3a2a' : '#4f5a30', x, .56, z, .46, 1.12, .78, a, .35);
-        BLOCK(r, '#2c3018', x, 1.17, z, .1, .14, .46, a, .4); ROD(r, '#2c3018', x + Math.sin(a) * .28, 1.2, z + Math.cos(a) * .28, .08, .14, .6);
+        const body = i === 2 ? '#8a3a2a' : '#4f5a30', edge = i === 2 ? '#9c4836' : '#5f6b3c', at = (dx, y, dz) => [x + Math.cos(a) * dx + Math.sin(a) * dz, y, z - Math.sin(a) * dx + Math.cos(a) * dz];
+        BLOCK(r, body, x, .54, z, .44, 1.04, .78, a, .35); r.draw('box', body, at(0, 1.07, -.06), [.44, .1, .6], 0, 0, .35, { ry: a });
+        for (const k of [-1, 1]) {
+          for (const s of [-1, 1]) r.sweep(edge, [[...at(k * .222, .14, -s * .29), .024], [...at(k * .222, .94, s * .29), .024]], .4);
+          for (const s of [-1, 1]) r.sweep(edge, [[...at(k * .215, .03, s * .385), .022], [...at(k * .215, 1.05, s * .385), .022]], .4);
+        }
+        for (const dx of [-.13, 0, .13]) r.sweep(edge, [[...at(dx, 1.1, -.28), .02], [...at(dx, 1.2, -.22), .02], [...at(dx, 1.2, .0), .02], [...at(dx, 1.11, .06), .02]], .4);
+        r.sweep('#2c3018', [[...at(0, 1.06, .27), .075], [...at(0, 1.2, .33), .075]], .6);
         BLOCK(r, '#e8e2cc', x, .62, z + .4, .28, .12, .01, a, 0);
       });
     },
@@ -1379,19 +1652,22 @@ const briefing = (() => {
         r.limb(['#6a4424', '#5a3818', '#75502c'][(i + j) % 3], [x, y, .4], [x + ((i + j) % 2) * .03, y, 1.3], .2);
         r.draw('disc', '#c29a62', [x + ((i + j) % 2) * .03, y, 1.51], [.14, 1, .14], UP, 0, .1);
       }
-      r.limb('#8a5c2a', [1.35, 0, .9], [1.15, 1.5, .5], .05); BLOCK(r, '#7a8086', 1.33, .13, .92, .4, .24, .12, 0, .8);
+      // the chopping block, with the axe left in it
+      ROD(r, '#5f3f22', 1.55, .36, 1.05, .36, .72, .05); LID(r, '#c29a62', 1.55, .722, 1.05, .36, .1); for (const k of [.24, .12]) r.draw('rim', '#9a7442', [1.55, .724, 1.05], [k, k, .1], UP, 0, .1);
+      r.draw('box', '#8d949b', [1.55, .8, 1.05], [.07, .24, .3], .5, 0, .8); r.sweep('#9a6a34', [[1.55, .84, .98, .036], [1.55, 1.08, 1.34, .034], [1.55, 1.3, 1.66, .038], [1.55, 1.4, 1.84, .046]], .4);
     },
-    mailbags(r) {
+    mailbags(r, tex) {
       [[-.45, .7, .1], [.5, .85, -.14]].forEach(([x, z, lean]) => {
-        ROD(r, '#a89466', x, .46, z, .48, .86, .05); r.draw('blob', '#a89466', [x, .12, z], [.52, .18, .5], 0, 0, .05); r.draw('blob', '#a89466', [x, .9, z], [.47, .28, .45], 0, lean, .05);
-        ROD(r, '#8d7a50', x - lean * .5, 1.2, z, .14, .2); r.draw('blob', '#b09c6e', [x - lean * .6, 1.34, z], [.24, .11, .22], 0, lean * 2, .05); ROD(r, '#4a3a1c', x - lean * .5, 1.22, z, .16, .05);
-        BLOCK(r, '#1f3f78', x, .55, z + .47, .46, .18, .02);
+        r.sweep('#a89466', [[x, .06, z, .4], [x, .2, z, .5], [x + lean * .3, .5, z, .49], [x + lean * .8, .86, z, .43], [x + lean * 1.4, 1.08, z, .27], [x + lean * 1.7, 1.2, z, .12], [x + lean * 2, 1.32, z, .18], [x + lean * 2.2, 1.44, z, .24]], .05, { pattern: 1, mouth: '#4a3d22' });
+        r.draw('ring', '#4a3a1c', [x + lean * 1.72, 1.2, z], [.125, .125, .5], UP, 0, .1); cord(r, '#4a3a1c', [[x + lean * 1.7, 1.2, z + .13], [x + lean * 1.5 + .06, 1.02, z + .34], [x + lean + .04, .86, z + .46]], .0125);
+        if (tex.label) r.draw('plane', '#fff', [x + lean * .3, .52, z + .505], [.62, 1, .3], UP, 0, 0, { tex: tex.label, unlit: .3 });
       });
       for (const [x, a] of [[.1, .4], [-.05, -.2]]) BLOCK(r, '#f1e9d2', x + .9, .03, 1.5 + a, .5, .02, .32, a, 0);
     },
     coil(r) {
-      for (let i = 0; i < 5; i++) r.draw('ring', i % 2 ? '#b99b62' : '#c9ad74', [0, .1 + i * .13, .85], [.62 - i * .04, .62 - i * .04, .75], UP, 0, .2);
-      r.limb('#c9ad74', [.55, .1, 1], [1.2, .08, 1.55], .08);
+      const hemp = { pattern: 1 };
+      for (let i = 0; i < 9; i++) { const ring = i % 3, up = Math.floor(i / 3); r.draw('rim', ['#c4a76e', '#b3955c', '#cdb27c'][(i * 2 + up) % 3], [((i * 5) % 4 - 1.5) * .012, .05 + up * .092, .85 + ((i * 7) % 4 - 1.5) * .012], [.66 - ring * .105, .66 - ring * .105, 1.1 - ring * .05], UP, ((i * 3) % 3 - 1) * .02, .08, hemp); }
+      r.sweep('#c4a76e', [[-.3, .3, .5, .05], [.1, .36, .6, .05], [.45, .3, .95, .05], [.72, .1, 1.3, .05], [1, .055, 1.5, .05], [1.35, .055, 1.42, .05]], .08, hemp);
       ROD(r, '#2b2f33', -1, .55, .75, .34, 1.1, .6); r.draw('cap', '#2b2f33', [-1, 1.1, .75], [.34, .2, .34], 0, 0, .6); r.draw('ring', '#c89b4a', [-1, .85, .75], [.34, .34, .2], UP, 0, .8);
     },
     bandstand(r, tex) {
@@ -1422,26 +1698,25 @@ const briefing = (() => {
   const glow = (r, tex, at, size) => r.draw('plane', '#fff', at, [size, 1, size], UP, 0, 0, { tex: tex.glow, unlit: 1, soft: true });
   const shade_ = (r, tex, x, z, w, d, FLOOR, ry = 0) => r.draw('plane', '#fff', [x, FLOOR + .05, z], [w, 1, d], 0, 0, 0, { tex: tex.shadow, unlit: 1, soft: true, ry });
 
-  // The land outside hangs beyond the walls. Your eyes never leave one spot (EYE in world.js), so it is enough that
+  // The land outside hangs beyond the walls. Your eyes stay in one place (eye, from world.js), so it is enough that
   // each part is as far off, and as large, as makes the skyline level with them and everything one scale all round.
-  const EYE = [0, .82, 3.35], SPREAD = 1444;
-  function beyond(r, tex, t, name, side) {
-    const [p0, p1, q0, q1] = scenery.openings[side][name], back = name === 'back', away = back ? 11.85 : 13.4, unit = SPREAD / away;
-    const size = [(p1 - p0) / unit, 1, (q1 - q0) / unit], y = EYE[1] + (scenery.horizon - (q0 + q1) / 2) / unit, sheet = { tex: tex[back ? 'outBack' : name === 'door' ? 'outDoor' : 'outWindow'], unlit: 1 };
+  const SPREAD = 1444;
+  function beyond(r, tex, t, name, side, eye) {
+    const [p0, p1, q0, q1] = scenery.openings[side][name], back = name === 'back', away = back ? (eye[2] + 7.6) * 1.082 : 13.4, unit = SPREAD / away;
+    const size = [(p1 - p0) / unit, 1, (q1 - q0) / unit], y = eye[1] + (scenery.horizon - (q0 + q1) / 2) / unit, sheet = { tex: tex[back ? 'outBack' : name === 'door' ? 'outDoor' : 'outWindow'], unlit: 1 };
     r.mood(2);
-    if (back) return r.draw('plane', '#fff', [(PANE.x0 + PANE.x1) / 2 * away / (EYE[2] + 7.6), y, EYE[2] - away], size, UP, 0, 0, sheet);
+    if (back) return r.draw('plane', '#fff', [(PANE.x0 + PANE.x1) / 2 * 1.082, y, eye[2] - away], size, UP, 0, 0, sheet);
     const k = name === 'door' ? side : -side;
-    r.draw('plane', '#fff', [k * away, y, EYE[2] + ((DOOR.z0 + DOOR.z1) / 2 - EYE[2]) * away / 9.4], size, UP, 0, 0, { ...sheet, ry: -k * UP });
+    r.draw('plane', '#fff', [k * away, y, eye[2] + ((DOOR.z0 + DOOR.z1) / 2 - eye[2]) * away / 9.4], size, UP, 0, 0, { ...sheet, ry: -k * UP });
   }
 
   // The door or window in one side wall, and what is out there.
-  function opening(r, tex, t, k, door, FLOOR) {
+  function opening(r, tex, t, k, door, FLOOR, eye) {
     const o = door ? DOOR : WINDOW, mid = (o.z0 + o.z1) / 2, wide = o.z1 - o.z0, tall = o.y1 - o.y0, cy = (o.y0 + o.y1) / 2, x = k * 9.4;
     // out of doors
-    beyond(r, tex, t, door ? 'door' : 'window', door ? k : -k);
+    beyond(r, tex, t, door ? 'door' : 'window', door ? k : -k, eye);
     if (!door) { /* the ground is out of sight below the sill */ }
-    else if (t.view === 'sea') { for (const y of [1.1, 2.3]) r.limb('#8d969f', [k * 11, FLOOR + y, mid - 4], [k * 11, FLOOR + y, mid + 2], .07); for (let z = -4; z <= 2; z += 1.5) r.limb('#8d969f', [k * 11, FLOOR, mid + z], [k * 11, FLOOR + 2.3, mid + z], .07); }
-    else if (['city', 'village', 'airfield', 'dusk', 'worksite'].includes(t.view)) for (const [z, y, s] of [[-2.2, .5, 1], [-2.9, 1.5, .8], [-3.5, .4, .8]]) r.draw('box', '#8a6a42', [k * 11.5, FLOOR + y * s, mid + z], [s, s, s], 0, 0, .1, { tex: tex.crate, ry: z });
+    else if (t.view === 'sea') { for (const y of [1.1, 2.3]) r.limb('#8d969f', [k * 12.5, FLOOR + y, mid - 4], [k * 12.5, FLOOR + y, mid + 2], .07); for (let z = -4; z <= 2; z += 1.5) r.limb('#8d969f', [k * 12.5, FLOOR, mid + z], [k * 12.5, FLOOR + 2.3, mid + z], .07); }
     // the frame, deep enough to show how thick the wall is
     r.mood(1);
     const wood = t.wall[0] === 'steel' ? '#4a525a' : '#4a2c14';
@@ -1450,11 +1725,15 @@ const briefing = (() => {
     if (door) {
       BLOCK(r, '#2a1a0c', x + k * .12, FLOOR + .06, mid, .62, .1, wide);
       if (t.view !== 'sea') ['#8a6c48', '#7c603e', '#947550'].forEach((c, i) => BLOCK(r, c, x + k * (.58 + i * .34), FLOOR + .03, mid, .32, .1, wide + .7, 0, .05)); // a boarded step
-      // the door itself, swung back against the wall
-      const a = 1.95, hx = x - k * .12, len = wide - .15, dx = -k * Math.sin(a), dz = Math.cos(a), turn = -k * a;
-      BLOCK(r, '#6b4a26', hx + dx * len / 2, FLOOR + tall / 2, o.z0 + dz * len / 2, .14, tall - .15, len, turn);
-      for (const y of [.5, 2.6, 4.6]) BLOCK(r, '#3a2410', hx + dx * len / 2 - k * .09, FLOOR + y, o.z0 + dz * len / 2 + .02, .04, .16, len, turn);
-      r.draw('blob', BRASS, [hx + dx * (len - .25) - k * .16, FLOOR + 2.4, o.z0 + dz * (len - .25)], [.1, .1, .1], 0, 0, .9);
+      // the door itself, opened outward: its inner face, a little out from it (up) and so far along from the hinge
+      const a = .43, dx = k * Math.cos(a), dz = -Math.sin(a), turn = Math.atan2(dx, dz), len = wide - .12, steel = t.wall[0] === 'steel';
+      const at = (along, y, up) => [x + k * .36 + dx * along - k * dz * up, FLOOR + y, o.z0 + .1 + dz * along + Math.abs(dx) * up];
+      const part = (color, along, y, up, long, high, deep, shine) => r.draw('box', color, at(along, y, up), [deep, high, long], 0, 0, shine, { ry: turn });
+      part(steel ? '#66707a' : '#6b4a26', len / 2, tall / 2 + .05, 0, len, tall - .2, .12, steel ? .5 : .15);
+      if (!steel) for (let i = 1; i < 6; i++) part('#33200e', (len * i) / 6, tall / 2 + .05, .062, .025, tall - .24, .006, 0);
+      for (const y of steel ? [.35, tall - .25] : [.6, 2.6, 4.5]) part(steel ? '#4a525a' : '#4a3016', len / 2, y, .085, len - .1, steel ? .1 : .24, .05, .3);
+      for (const y of [.6, 4.5]) part('#1c1a18', .32, y, .12, .64, .09, .02, .6);
+      r.draw('blob', BRASS, at(len - .22, 2.45, .15), [.075, .075, .075], 0, 0, .9); part(BRASS, len - .22, 2.45, .075, .12, .34, .03, .8);
     } else {
       BLOCK(r, wood, x - k * .12, o.y0 - .08, mid, .8, .16, wide + .5);
       BLOCK(r, wood, x + k * .1, cy, mid, .1, tall, .09); BLOCK(r, wood, x + k * .1, cy, mid, .1, .09, wide);
@@ -1462,8 +1741,8 @@ const briefing = (() => {
     }
   }
 
-  // The room itself. TOP and FLOOR are the heights of the table and the floor.
-  function room(r, id, tex, FLOOR) {
+  // The room itself. FLOOR is the height of the floor, and eye is where you look at it from.
+  function room(r, id, tex, FLOOR, eye = [0, .72, 2.98]) {
     const t = theme(id), plan = layout(id), day = DAY[t.view].map(v => v / 255);
     const doorAt = [plan.door * 8.4, -.6, -.9], windowAt = [-plan.door * 8.4, .6, -.9];
     r.lamps([
@@ -1477,6 +1756,12 @@ const briefing = (() => {
     if (tex.rug) r.draw('plane', '#fff', [0, FLOOR + .02, 0], [10.6, 1, 10.6], 0, 0, 0, { tex: tex.rug, unlit: .55 });
     r.draw('plane', '#fff', [0, 1.45, -7.6], [20, 1, 10], UP, 0, 0, { tex: tex.back, unlit: 1 });
     for (const k of [-1, 1]) r.draw('plane', '#fff', [k * 9.4, 1.45, 0], [20, 1, 10], UP, 0, 0, { tex: k < 0 ? tex.left : tex.right, unlit: 1, ry: -k * UP });
+    const walls = WALLS.get(THEMES[id] ? id : 'easy');
+    hangings(r, tex, t, walls.back, (x, y, out) => r.place([x, y, -7.6 + out]));
+    for (const k of [-1, 1]) hangings(r, tex, t, walls[k < 0 ? 'left' : 'right'], (z, y, out) => r.place([k * (9.4 - out), y, z], -k * UP));
+    r.place();
+    // the rod the unit's banner hangs from
+    r.limb('#3a2410', [-2.85, 3.8, -7.48], [2.85, 3.8, -7.48], .05); for (const k of [-1, 1]) { r.draw('blob', GOLD, [k * 2.92, 3.8, -7.48], [.1, .1, .1], 0, 0, .9); BLOCK(r, '#2a1a0c', k * 2.3, 3.8, -7.54, .08, .16, .14); }
     for (const x of [-3.05, 3.05]) { // wall lamps
       r.draw('box', '#2a1a0c', [x, 2.6, -7.52], [.22, .5, .08], 0, 0, .3);
       r.limb('#8a6a30', [x, 2.45, -7.5], [x, 2.34, -7.2], .035);
@@ -1503,8 +1788,8 @@ const briefing = (() => {
       }
     }
     BLOCK(r, '#6b4a26', 0, -.4, -7.52, 18.6, .16, .14); BLOCK(r, '#4a2c14', 0, FLOOR + .18, -7.52, 18.6, .36, .1);
-    for (const k of [-1, 1]) opening(r, tex, t, k, k === plan.door, FLOOR);
-    beyond(r, tex, t, 'back', plan.door);
+    for (const k of [-1, 1]) opening(r, tex, t, k, k === plan.door, FLOOR, eye);
+    beyond(r, tex, t, 'back', plan.door, eye);
     r.mood(1);
     if (t.view !== 'sea') { // the frame of the window in the back wall
       const wood = t.wall[0] === 'steel' ? '#4a525a' : '#4a2c14', x = (PANE.x0 + PANE.x1) / 2, y = (PANE.y0 + PANE.y1) / 2, w = PANE.x1 - PANE.x0, h = PANE.y1 - PANE.y0;
@@ -1516,18 +1801,18 @@ const briefing = (() => {
     // Shade under everything that stands on the floor, and daylight lying across it.
     shade_(r, tex, 0, 0, 9, 9, FLOOR);
     for (const [x, z] of [[0, 3.45], [-3.45, 0], [0, -3.45], [3.45, 0]]) shade_(r, tex, x, z, 2.8, 2.8, FLOOR + .01);
-    for (const k of [-1, 1]) for (const z of [-4.9, 2.25]) shade_(r, tex, k * 8.3, z, 2.9, 4.6, FLOOR);
+    for (const k of [-1, 1]) for (const z of [-4.9, 2.25, 6.35]) shade_(r, tex, k * 8.3, z, 2.9, 4.6, FLOOR);
     for (const x of [-4.7, 4.7]) shade_(r, tex, x, -6.4, 4, 2.6, FLOOR);
-    const kit = (KIT[id] || KIT.easy).map((name, i) => ({ name, k: i < 2 ? -1 : 1, x: i % 2 ? 6.5 : 6, z: i % 2 ? .9 : -3.7 }));
+    const kit = (KIT[id] || KIT.easy).map((name, i) => { const k = i < 2 ? -1 : 1; return { name, k, ...(i % 2 ? k === plan.door ? { x: 6.3, z: 1.4 } : { x: 8.4, z: -.9 } : { x: 6, z: -3.7 }) }; }).filter(item => item.name);
     for (const item of kit) shade_(r, tex, item.k * item.x, item.z, 2.6, 2.8, FLOOR + .012);
     r.mood(2);
     r.draw('plane', '#fff', [plan.door * 6.9, FLOOR + .07, (DOOR.z0 + DOOR.z1) / 2 + .2], [4.4, 1, 5], 0, 0, 0, { tex: tex.spill, unlit: 1, soft: true, ry: -plan.door * UP });
     r.draw('plane', '#fff', [-plan.door * 7.6, FLOOR + .07, (WINDOW.z0 + WINDOW.z1) / 2 + .4], [3.6, 1, 3.4], 0, 0, 0, { tex: tex.spill, unlit: 1, soft: true, ry: plan.door * UP });
     r.mood(1);
-    t.stock.forEach((kind, i) => { r.place([i ? 4.7 : -4.7, FLOOR, -6.5], i ? -.3 : .3); STOCK[kind](r, tex); });
+    t.stock.forEach((kind, i) => { r.place(kind === 'hearth' ? [4.65, FLOOR, -7.25] : [i ? 4.7 : -4.7, FLOOR, -6.5], kind === 'hearth' ? 0 : i ? -.3 : .3); STOCK[kind](r, tex); });
     for (const k of [-1, 1]) {
       const side = k < 0 ? 0 : 1;
-      for (const [name, z] of [[plan.far[side], -4.9], [plan.near[side], 2.25]]) {
+      for (const [name, z] of [[plan.far[side], -4.9], [plan.near[side], 2.25], [plan.far[1 - side], 6.35]]) { // the last is beside your own chair
         r.place([k * 9.36, FLOOR, z], -k * UP);
         FURNITURE[name](r, tex, t);
       }
@@ -1615,6 +1900,7 @@ const briefing = (() => {
 
   // The card table. hop lifts what is standing on it when a card is slammed down.
   // The turned shapes are made once for each renderer.
+  const REACH = { blueprint: 1.82, music: 1.95, dice: 2, compass: 2, map: 2.02, score: 2.02 }; // the larger things stand further in, off the rail
   const turnery = new WeakMap();
   function turnedParts(r) {
     if (!turnery.has(r)) turnery.set(r, { rail: r.lathe(RAIL, 160), pedestal: r.lathe(BALUSTER, 48) });
@@ -1638,7 +1924,7 @@ const briefing = (() => {
     r.draw(parts.rail, '#fff', [0, TOP, 0], [1, 1, 1], 0, 0, .75, { tex: tex.rail, unlit: .12 });
     // Set out at the four corners, clear of everyone's hands and the cards.
     t.props.forEach((name, i) => {
-      const a = Math.PI / 4 + i * UP, x = Math.sin(a) * 2.12, z = Math.cos(a) * 2.12;
+      const a = Math.PI / 4 + i * UP, out = REACH[name] || 2.12, x = Math.sin(a) * out, z = Math.cos(a) * out;
       r.place([x, TOP + .004 + hop, z], a + Math.PI);
       PROPS[name](r, tex, t);
     });
