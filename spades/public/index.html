@@ -187,6 +187,8 @@
   #chat { display:flex; gap:6px; width:100%; flex-wrap:nowrap; }
   #msg { flex:1; min-width:0; }
   #chat button { min-height:36px; padding:4px 12px; }
+  #chatnote { align-self:flex-start; padding:0 4px; color:#ffb59a; font-size:.88em; line-height:1.3; }
+  #chatbox:not(.open) #chatnote, #chatnote:empty { display:none; }
   @media (max-width:600px) { #chatbox { top:54px; width:calc(100% - 16px); } #log { font-size:.82em; }
     #chatbox:not(.open) #log > :nth-last-child(n+3) { display:none; }
     #chatbox.open { top:54px; } #chatbox.open #log { max-height:110px; } }
@@ -364,6 +366,7 @@
           <input id="msg" maxlength="200" placeholder="Say something to the table" aria-label="Table chat" autocomplete="off">
           <button>Send</button>
         </form>
+        <div id="chatnote" role="alert"></div>
       </div>
       <div id="dock">
         <div id="status" role="status" aria-live="polite"></div>
@@ -913,6 +916,7 @@ function showChat(v) {
 function openChat(open) {
   $('chatbox').classList.toggle('open', open);
   $('chat').hidden = !open;
+  $('chatnote').textContent = '';
   $('say').setAttribute('aria-expanded', open);
   $('say').title = open ? 'Close chat (Esc)' : 'Chat (Enter)';
   if (open) { $('log').scrollTop = $('log').scrollHeight; $('msg').focus({ preventScroll: true }); } else $('msg').blur();
@@ -935,8 +939,12 @@ $('leave').onclick = async () => { await act('leave'); home(); };
 $('chat').onsubmit = async e => {
   e.preventDefault();
   const text = $('msg').value;
-  if (text.trim() && await act('chat', text)) $('msg').value = '';
+  if (!text.trim()) return;
+  const { error } = await post('/api/action', { ...session, type: 'chat', value: text });
+  $('chatnote').textContent = error || ''; // why it was not sent, where you are looking; your words stay in the box
+  if (!error) $('msg').value = '';
 };
+$('msg').oninput = () => { $('chatnote').textContent = ''; };
 
 try { $('name').value = localStorage.getItem('callsign') || ''; } catch {}
 $('name').oninput = () => remember($('name').value.trim()); // saved as you type
