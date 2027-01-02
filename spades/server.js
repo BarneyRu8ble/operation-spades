@@ -7,8 +7,10 @@ const G = require('./game');
 
 const PORT = process.env.PORT || 3000;
 const FAST = Number(process.env.SPEED || 1); // tests set this above 1 to shorten pauses
-const BOT_DELAY = 1300 / FAST; // long enough to watch each card go down
-const TRICK_DELAY = 1800 / FAST;
+const BOT_DELAY = 1300 / FAST;  // a computer player's bid
+const PLAY_DELAY = 2300 / FAST; // and card: long enough to see each one go down and think about it
+const TRICK_DELAY = 2600 / FAST;
+const LAST_CALL = 6000 / FAST; // the last trick lies longer when a renege can still be called
 const HAND_DELAY = 9000 / FAST;
 const AWAY_LIMIT = 45000 / FAST;   // then the computer covers your turn
 const EMPTY_LIMIT = 600000 / FAST; // then an abandoned table resets
@@ -48,8 +50,10 @@ let sittings = 0;
 const connected = s => s && !s.bot && s.streams.size > 0;
 const BOT_FACES = [7, 8, 9, 11];
 const BOT_WEARS = { 2: 12 }; // SPC Olson has a uniform of his own, which players cannot pick (the last of PEOPLE in public/art.js)
+// Where everything is kept. Set DATA_DIR to a folder that lasts, such as a disk, on a host that wipes its files.
+const DATA_DIR = process.env.DATA_DIR || __dirname;
 // Clans and their rosters are saved to a small file so they survive a restart.
-const CLANS_FILE = process.env.CLANS_FILE || path.join(__dirname, 'clans.json');
+const CLANS_FILE = process.env.CLANS_FILE || path.join(DATA_DIR, 'clans.json');
 const clans = new Map();
 try { for (const c of JSON.parse(fs.readFileSync(CLANS_FILE, 'utf8'))) clans.set(c.tag, { ...c, members: c.members || {} }); } catch {}
 const ranked = () => [...clans.values()].sort((a, b) => b.wins - a.wins || a.losses - b.losses || a.tag.localeCompare(b.tag));
@@ -104,7 +108,7 @@ function createClan({ tag, name, pid, callsign }) {
   return setClan({ pid, tag, callsign });
 }
 // Player stats, keyed by a random ID each browser keeps. No accounts or passwords.
-const STATS_FILE = process.env.STATS_FILE || path.join(__dirname, 'stats.json');
+const STATS_FILE = process.env.STATS_FILE || path.join(DATA_DIR, 'stats.json');
 const stats = new Map();
 try { for (const [id, s] of JSON.parse(fs.readFileSync(STATS_FILE, 'utf8'))) stats.set(id, s); } catch {}
 const PID = /^[a-f0-9]{32}$/;
@@ -153,12 +157,12 @@ function tally(t) {
     m.tricks += g.tricks[i];
     if (g.bids[i] === 0) {
       m.nils++;
-      if (!g.tricks[i]) m.nilsMade++;
+      if (!g.tricks[i] && !g.nilLost[i]) m.nilsMade++;
     } else {
       // Partners share a contract; a nil partner's tricks do not count toward it.
       const pair = [i, (i + 2) % 4].filter(n => g.bids[n] !== 0);
       m.bids++;
-      if (pair.reduce((a, n) => a + g.tricks[n], 0) >= pair.reduce((a, n) => a + g.bids[n], 0)) m.bidsMade++;
+      if (pair.reduce((a, n) => a + g.tricks[n], g.moved[i % 2]) >= pair.reduce((a, n) => a + g.bids[n], 0)) m.bidsMade++;
     }
     if (g.phase !== 'gameover') return promote();
     m.games++;
@@ -171,7 +175,7 @@ function tally(t) {
 
 // Friends. Each player has a short code to hand out; player IDs never leave the server. It takes both
 // players to make a friendship, and only friends see whether you are online and where you are sitting.
-const FRIENDS_FILE = process.env.FRIENDS_FILE || path.join(__dirname, 'friends.json');
+const FRIENDS_FILE = process.env.FRIENDS_FILE || path.join(DATA_DIR, 'friends.json');
 const people = new Map(); // player ID -> { code, name, friends, sent, asks, no }
 const codes = new Map(); // friend code -> player ID
 try { for (const [id, p] of JSON.parse(fs.readFileSync(FRIENDS_FILE, 'utf8'))) { people.set(id, p); codes.set(p.code, id); } } catch {}
@@ -388,6 +392,8 @@ function view(t, seat) {
     seats: t.seats.map(s => s && { name: shown(s), avatar: s.avatar, wears: s.wears, bot: s.bot, away: !s.bot && !connected(s), voice: s.voice || 0, look: s.look }),
     hand: g.hands[seat],
     legal: g.phase === 'playing' && g.turn === seat ? G.legalCards(g, seat) : [],
+    renege: g.phase === 'playing' && g.turn === seat ? G.renegeCards(g, seat) : [], // cards of your own that would break suit
+    moved: g.moved, call: g.rules.renege && g.phase === 'playing' && !g.wrong[seat],
     cardsLeft: g.hands.map(h => h.length),
     bids: g.bids, tricks: g.tricks, trick: g.trick, spadesBroken: g.spadesBroken, rules: t.rules, host: hostOf(t),
     scores: g.scores, bags: g.bags, summary: g.summary, winner: g.winner, chat: t.chat,
@@ -408,6 +414,15 @@ function reset(t) {
   Object.assign(t, { seats: [null, null, null, null], game: G.newGame(), rules: G.cleanRules(), chat: [], timer: null, emptySince: null });
 }
 
+// Someone at the table calls a renege, and everybody hears how it went.
+function callOut(t, by, on) {
+  const right = G.callRenege(t.game, by, on), [caller, called] = [by, on].map(i => t.seats[i] && shown(t.seats[i]).replace(/ \(computer\)$/, ''));
+  if (right === null) return false;
+  say(t, null, right ? `${caller} caught ${called} reneging. ${called}'s team gives up 3 tricks.`
+    : `${caller} called a renege on ${called} and was wrong. ${caller}'s team gives up 3 tricks.`);
+  return true;
+}
+
 // Decides what happens next without a human click, and schedules it.
 function schedule(t) {
   clearTimeout(t.timer);
@@ -421,14 +436,16 @@ function schedule(t) {
     if (t.seats.every(Boolean)) { g.rules = t.rules; G.deal(g); schedule(t); }
   } else if (g.phase === 'handover') {
     later(HAND_DELAY, () => G.deal(g));
+  } else if (g.phase === 'playing' && G.botCall(g, t.seats.map(s => s.bot))) {
+    later(BOT_DELAY, () => callOut(t, ...G.botCall(g, t.seats.map(s => s.bot))));
   } else if (g.phase === 'playing' && g.trick.length === 4) {
-    later(TRICK_DELAY, () => G.resolveTrick(g));
+    later(g.rules.renege && !g.hands.some(h => h.length) ? LAST_CALL : TRICK_DELAY, () => G.resolveTrick(g));
   } else if (g.phase === 'bidding' || g.phase === 'playing') {
     // Pause everything while nobody is watching.
     if (!humans(t).some(connected)) return;
     const s = t.seats[g.turn];
     let wait = null;
-    if (s.bot) wait = BOT_DELAY;
+    if (s.bot) wait = g.phase === 'playing' ? PLAY_DELAY : BOT_DELAY;
     else if (!connected(s)) wait = s.awayAt + AWAY_LIMIT - Date.now();
     if (wait === null) return;
     later(wait, () => {
@@ -451,12 +468,70 @@ function find(lobby, token) {
   return seat < 0 ? {} : { t, seat };
 }
 
+// Names with a password, so a player can carry their rank, unit and friends to another browser. What it unlocks is the
+// player ID everything is filed under. Only offered where files last: with SAVE_KEY set they do not, unless DATA_DIR says where.
+const ACCOUNTS_FILE = process.env.ACCOUNTS_FILE || path.join(DATA_DIR, 'accounts.json');
+const ACCOUNTS_ON = !process.env.SAVE_KEY || !!process.env.DATA_DIR;
+const accounts = new Map(); // name in small letters -> { name, salt, hash, pid }
+try { if (ACCOUNTS_ON) for (const a of JSON.parse(fs.readFileSync(ACCOUNTS_FILE, 'utf8'))) accounts.set(nameKey(a.name), a); } catch {}
+function nameKey(name) { return cleanName(name).normalize('NFKC').toLowerCase().replace(/\s+/g, ' '); }
+// The password itself is never kept, only a salted scrypt hash, which is slow to guess at.
+let hashing = 0;
+async function hashOf(password, salt) {
+  hashing++;
+  try {
+    return await new Promise((done, fail) => crypto.scrypt(password.normalize('NFKC'), Buffer.from(salt, 'hex'), 32, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 }, (e, key) => (e ? fail(e) : done(key))));
+  } finally { hashing--; }
+}
+const misses = new Map(); // wrong passwords lately, by name and by name and address
+const missed = key => { const m = misses.get(key); return m && Date.now() - m.since < 900000 ? m.count : 0; };
+function miss(key) {
+  if (misses.size > 5000) misses.clear();
+  misses.set(key, missed(key) ? { ...misses.get(key), count: missed(key) + 1 } : { since: Date.now(), count: 1 });
+}
+async function account({ how, name, password, pid }, address) {
+  if (!ACCOUNTS_ON) return { error: 'Names cannot be saved on this server yet.' };
+  name = cleanName(name);
+  const key = nameKey(name);
+  if (!key) return { error: 'Enter a call sign first.' };
+  if (typeof password !== 'string' || !password || password.length > 200) return { error: 'Enter your password.' };
+  if (hashing >= 4) return { error: 'Busy right now. Try again in a moment.' };
+  if (how === 'create') {
+    const taken = { error: 'That name already has a password. Log in with it, or pick another name.' };
+    if (!PID.test(pid)) return { error: 'Your browser did not send a player ID. Refresh and try again.' };
+    if (/\(computer\)/i.test(name)) return { error: 'Pick a different call sign.' };
+    if (password.length < 8) return { error: 'Use at least 8 characters for the password.' };
+    if (accounts.has(key)) return taken;
+    const own = [...accounts.values()].find(a => a.pid === pid);
+    if (own) return { error: `This browser is already saved as ${own.name}.` };
+    if (accounts.size >= 20000) return { error: 'No more names can be saved.' };
+    const salt = crypto.randomBytes(16).toString('hex'), hash = (await hashOf(password, salt)).toString('hex');
+    if (accounts.has(key)) return taken; // someone else was quicker
+    accounts.set(key, { name, salt, hash, pid });
+    try { fs.writeFileSync(ACCOUNTS_FILE + '.new', JSON.stringify([...accounts.values()]), { mode: 0o600 }); fs.renameSync(ACCOUNTS_FILE + '.new', ACCOUNTS_FILE); } catch (e) {
+      accounts.delete(key);
+      console.error('Could not save accounts:', e.message);
+      return { error: 'The name could not be saved. Try again later.' };
+    }
+    rename(pid, name);
+    return { pid, name };
+  }
+  if (how !== 'login') return { error: 'Bad request.' };
+  const here = `${key} ${address}`;
+  if (missed(here) >= 8 || missed(key) >= 40) return { error: 'Too many wrong passwords. Wait 15 minutes and try again.' };
+  const a = accounts.get(key), hash = await hashOf(password, a ? a.salt : '00');
+  if (!a || !crypto.timingSafeEqual(hash, Buffer.from(a.hash, 'hex'))) { miss(here); miss(key); return { error: 'Wrong name or password.' }; }
+  return { pid: a.pid, name: a.name };
+}
+
 function join({ lobby, name, seat, avatar, pid, rules }) {
   const t = tables.get(lobby);
   if (!t) return { error: 'No such lobby.' };
   name = cleanName(name);
   if (!name) return { error: 'Enter a call sign first.' };
   if (/\(computer\)/i.test(name)) return { error: 'Pick a different call sign.' };
+  const owner = accounts.get(nameKey(name));
+  if (owner && owner.pid !== pid) return { error: 'That call sign has a password. Log in with it, or pick another.' };
   if (!Number.isInteger(seat) || seat < 0 || seat > 3) return { error: 'Pick a seat.' };
   if (t.seats[seat] && !t.seats[seat].bot) return { error: 'That seat was just taken.' };
   if (!humans(t).length) t.rules = G.cleanRules(rules); // the first to sit brings their house rules
@@ -595,6 +670,7 @@ function action({ lobby, token, type, value }) {
   let ok = true;
   if (type === 'bid') ok = G.bid(g, seat, value);
   else if (type === 'play') ok = G.play(g, seat, value);
+  else if (type === 'renege') ok = callOut(t, seat, value);
   else if (type === 'bots' && g.phase === 'waiting') t.seats = t.seats.map((x, i) => x || botAt(i));
   else if (type === 'again' && g.phase === 'gameover') { t.game = G.newGame(t.rules); G.deal(t.game); }
   else if (type === 'leave') leave(t, seat);
@@ -686,8 +762,9 @@ const server = http.createServer((req, res) => {
     })));
   }
   if (req.method === 'GET' && url.pathname === '/api/voice') return send(res, 200, { iceServers: ICE_SERVERS });
+  if (req.method === 'GET' && url.pathname === '/api/account') return send(res, 200, { on: ACCOUNTS_ON });
   if (req.method === 'GET' && url.pathname === '/api/events') return events(req, res, url);
-  if (req.method === 'POST' && ['/api/join', '/api/action', '/api/clan', '/api/clans', '/api/member', '/api/stats', '/api/friends'].includes(url.pathname)) {
+  if (req.method === 'POST' && ['/api/join', '/api/action', '/api/clan', '/api/clans', '/api/member', '/api/stats', '/api/friends', '/api/account'].includes(url.pathname)) {
     let raw = '';
     req.on('data', d => { raw += d; if (raw.length > 24000) req.destroy(); });
     req.on('end', () => {
@@ -695,6 +772,12 @@ const server = http.createServer((req, res) => {
       try { body = JSON.parse(raw); } catch { return send(res, 400, { error: 'Bad request.' }); }
       if (!body || typeof body !== 'object') return send(res, 400, { error: 'Bad request.' });
       restore(body.pid, body.save);
+      if (url.pathname === '/api/account') {
+        const address = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0].trim().slice(0, 60);
+        account(body, address).catch(e => { console.error('Account:', e.message); return { error: 'Something went wrong. Try again.' }; })
+          .then(out => { if (out.pid) out.save = seal(out.pid); send(res, out.error ? 400 : 200, out); });
+        return;
+      }
       const out = { '/api/join': join, '/api/action': action, '/api/clan': createClan, '/api/clans': clanList, '/api/member': setClan, '/api/stats': statsFor, '/api/friends': friends }[url.pathname](body);
       if (body.pid && !out.error && !Array.isArray(out)) out.save = seal(body.pid);
       send(res, out.error ? 400 : 200, out);

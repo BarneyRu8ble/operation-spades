@@ -6,8 +6,9 @@ const LOSE_SCORE = -200;
 
 // House rules, each with its choices. The first is the standard one. Must match public/rules.js.
 // high: which cards top the spades. to: the score that wins. bags: whether ten extra tricks cost 100.
-// nil: whether nil may be bid. lead: whether spades must be broken before one is led.
-const RULES = { high: ['ace', 'jja', 'jjda', 'jjdda'], to: [500, 350, 250], bags: [true, false], nil: [true, false], lead: ['broken', 'any'] };
+// nil: whether nil may be bid. lead: whether spades must be broken before one is led. renege: whether a player may
+// fail to follow suit while holding it, and be called out for it.
+const RULES = { high: ['ace', 'jja', 'jjda', 'jjdda'], to: [500, 350, 250], bags: [true, false], nil: [true, false], lead: ['broken', 'any'], renege: [false, true] };
 const cleanRules = v => Object.fromEntries(Object.entries(RULES).map(([k, ok]) => [k, ok.includes(v?.[k]) ? v[k] : ok[0]]));
 
 // A card is its suit and rank. Cards above the ace of spades are spades in every way, so they follow suit, trump
@@ -30,13 +31,24 @@ function shuffledDeck(high = 'ace') {
   return d;
 }
 
+// Reneging in one hand. Only `reneged` is a secret: everything else can be worked out by watching the table.
+const RENEGE_TRICKS = 3; // what a caught renege costs, and a wrong call
+const noReneges = () => ({
+  reneged: [false, false, false, false], // broke suit and has not been called out for it
+  denied: ['', '', '', ''],              // the suits each player has shown to be out of
+  proven: [false, false, false, false],  // has since played a suit they were "out of"
+  nilLost: [false, false, false, false], // bid nil and was caught
+  wrong: [false, false, false, false],   // called a renege that was not one
+  moved: [0, 0],                         // tricks given to each team by calls, below zero when taken away
+});
+
 function newGame(rules) {
   return {
     rules: cleanRules(rules),
     phase: 'waiting', dealer: crypto.randomInt(4), turn: null,
     hands: [[], [], [], []], bids: [null, null, null, null], tricks: [0, 0, 0, 0],
     trick: [], spadesBroken: false, scores: [0, 0], bags: [0, 0],
-    summary: null, winner: null,
+    summary: null, winner: null, ...noReneges(),
   };
 }
 
@@ -53,6 +65,7 @@ function deal(g) {
   g.trick = [];
   g.spadesBroken = false;
   g.summary = null;
+  Object.assign(g, noReneges());
 }
 
 function legalCards(g, seat) {
@@ -65,6 +78,13 @@ function legalCards(g, seat) {
   const led = suit(g.trick[0].card);
   const follow = hand.filter(c => suit(c) === led);
   return follow.length ? follow : hand.slice();
+}
+
+// The cards that would break suit. They can only be played under the house rule.
+function renegeCards(g, seat) {
+  if (!g.rules.renege || !g.trick.length) return [];
+  const legal = legalCards(g, seat);
+  return g.hands[seat].filter(c => !legal.includes(c));
 }
 
 function beats(card, best) {
@@ -88,7 +108,12 @@ function bid(g, seat, n) {
 // The fourth card leaves turn = null until resolveTrick(), so everyone can see it.
 function play(g, seat, card) {
   if (g.phase !== 'playing' || g.turn !== seat) return false;
-  if (!legalCards(g, seat).includes(card)) return false;
+  const reneges = renegeCards(g, seat).includes(card);
+  if (!reneges && !legalCards(g, seat).includes(card)) return false;
+  const led = g.trick.length ? suit(g.trick[0].card) : suit(card);
+  if (g.denied[seat].includes(suit(card))) g.proven[seat] = true;
+  if (suit(card) !== led) g.denied[seat] += suit(led);
+  if (reneges) g.reneged[seat] = true;
   g.hands[seat] = g.hands[seat].filter(c => c !== card);
   g.trick.push({ seat, card });
   if (suit(card) === 'S') g.spadesBroken = true;
@@ -105,22 +130,50 @@ function resolveTrick(g) {
   if (g.hands.every(h => h.length === 0)) scoreHand(g);
 }
 
-function scoreTeam(bids, tricks, bags, rules = cleanRules()) {
+// One player says another, on the other team, has reneged. Right or wrong, tricks change hands: true if they were right,
+// false if not, null if they may not call now. A call settles everything that player has done so far.
+function callRenege(g, by, on) {
+  if (!g.rules.renege || g.phase !== 'playing' || g.wrong[by] || ![0, 1, 2, 3].includes(on) || team(by) === team(on)) return null;
+  const right = g.reneged[on], winners = team(right ? by : on);
+  g.moved[winners] += RENEGE_TRICKS;
+  g.moved[1 - winners] -= RENEGE_TRICKS;
+  if (!right) { g.wrong[by] = true; return false; }
+  if (g.bids[on] === 0) g.nilLost[on] = true;
+  g.reneged[on] = g.proven[on] = false;
+  g.denied[on] = '';
+  return true;
+}
+
+// A computer player only calls what the cards on the table have already proved. Gives [caller, reneger].
+function botCall(g, isBot) {
+  for (const on of [0, 1, 2, 3]) {
+    const by = g.proven[on] ? [(on + 1) % 4, (on + 3) % 4].find(s => isBot[s] && !g.wrong[s]) : undefined;
+    if (by !== undefined) return [by, on];
+  }
+  return null;
+}
+
+// moved: tricks given or taken by renege calls. nilLost: whose nil was lost by being caught.
+function scoreTeam(bids, tricks, bags, rules = cleanRules(), moved = 0, nilLost = []) {
   let points = 0, bid = 0, taken = 0, newBags = 0;
   const notes = [];
   for (let i = 0; i < 2; i++) {
     if (bids[i] === 0) {
-      if (tricks[i] === 0) { points += 100; notes.push('Nil made +100'); }
+      if (tricks[i] === 0 && !nilLost[i]) { points += 100; notes.push('Nil made +100'); }
       else { points -= 100; newBags += tricks[i]; notes.push('Nil failed -100'); }
     } else {
       bid += bids[i];
       taken += tricks[i];
     }
   }
+  if (moved) notes.push(`Renege: ${Math.abs(moved)} tricks ${moved > 0 ? 'gained' : 'lost'}`);
   if (bid > 0) {
+    // Tricks won by a call help to make the bid, but never turn into bags.
+    const extra = Math.max(0, Math.min(taken, taken + moved) - bid);
+    taken = Math.max(0, taken + moved);
     if (taken >= bid) {
       points += bid * 10;
-      newBags += taken - bid;
+      newBags += extra;
       notes.push(`Made ${bid} (took ${taken}) +${bid * 10}`);
     } else {
       points -= bid * 10;
@@ -135,7 +188,7 @@ function scoreTeam(bids, tricks, bags, rules = cleanRules()) {
 
 function scoreHand(g) {
   g.summary = [0, 1].map(t => {
-    const r = scoreTeam([g.bids[t], g.bids[t + 2]], [g.tricks[t], g.tricks[t + 2]], g.bags[t], g.rules);
+    const r = scoreTeam([g.bids[t], g.bids[t + 2]], [g.tricks[t], g.tricks[t + 2]], g.bags[t], g.rules, g.moved[t], [g.nilLost[t], g.nilLost[t + 2]]);
     g.scores[t] += r.points;
     g.bags[t] = r.bags;
     return r;
@@ -187,10 +240,10 @@ function botCard(g, seat) {
   }
   const partner = (seat + 2) % 4;
   if (best.seat === partner && g.bids[partner] !== 0) return low;
-  const need = g.bids[seat] + g.bids[partner] - g.tricks[seat] - g.tricks[partner];
+  const need = g.bids[seat] + g.bids[partner] - g.tricks[seat] - g.tricks[partner] - g.moved[team(seat)];
   return need > 0 && winners.length ? winners[0] : low;
 }
 
 module.exports = {
-  RULES, cleanRules, newGame, deal, legalCards, trickWinner, bid, play, resolveTrick, scoreTeam, botBid, botCard, team,
+  RULES, cleanRules, newGame, deal, legalCards, renegeCards, callRenege, botCall, trickWinner, bid, play, resolveTrick, scoreTeam, botBid, botCard, team,
 };
