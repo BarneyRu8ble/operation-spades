@@ -551,7 +551,7 @@ function fan(v) {
   const few = Math.max(0, Math.min(1, (10 - n) / 7));                      // none at ten cards, all at three
   const inside = w * (narrow ? -.1 + .28 * few : -.04 + .22 * few);
   const apart = n > 1 ? Math.min(14, (narrow ? 120 : 112) / (n - 1)) : 0;    // degrees from one card to the next
-  const rise = (innerHeight <= 480 ? .8 : 1.72) * w, height = rise + 1.87 * w + 10;          // the grip is rise above the bottom edge, for your wrists and sleeves
+  const rise = (innerHeight <= 480 ? .8 : width > innerHeight * 1.25 ? 1.2 : 1.72) * w, height = rise + 1.87 * w + 10;          // the grip is rise above the bottom edge, for your wrists and sleeves
   const hand = w * (narrow ? .78 : .9);                                    // the size your hands are drawn
   const sink = .2 * w;                                                     // how far down into your grip the fan sits
   const grip = height - rise, pivot = grip - .22 * hand + sink, foot = pivot + inside; // all measured down from the top

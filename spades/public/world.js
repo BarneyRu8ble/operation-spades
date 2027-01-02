@@ -149,9 +149,13 @@ const world = (() => {
   }
 
   // First person: the camera is your own head, looking across the table. It stays put and only turns.
-  const EYE = [0, .82, 3.35], PITCH = 19 * Math.PI / 180; // sat right up to the table, where your own head would be
+  const EYE = [0, .62, 2.58], PITCH = 23 * Math.PI / 180; // sat right up to the table, where your own head would be
   function camera(W, H) {
     const narrow = W < 600;
+    // Right up against the rim where the window is tall. A wide one would stretch the table out of shape from
+    // there, so the chair goes back a little and the view is closer in instead.
+    const wide = within((W / H - 1.05) / .55, 0, 1);
+    EYE[1] = .62 + .1 * wide; EYE[2] = 2.58 + .4 * wide;
     let yaw = 0, c = Math.cos(PITCH), s = Math.sin(PITCH);
     const view = p => { // world point to camera space
       const cy = Math.cos(yaw), sy = Math.sin(yaw), d = p.map((v, i) => v - EYE[i]);
@@ -159,12 +163,12 @@ const world = (() => {
       return [x, c * d[1] - s * z, s * d[1] + c * z];
     };
     // Frame the three faces and the middle of the table. The near edge runs on down under your hand, as it
-    // does when you sit at one. A phone lets the outer shoulders run off the sides.
-    const edge = narrow ? .42 : .7;
-    const pts = [[-R - edge, .9, 0], [R + edge, .9, 0], [0, 1.45, -R], [-1.15, TOP, 1.95], [1.15, TOP, 1.95]].map(view);
+    // does when you sit at one. You sit in close, so the outer shoulders run off the sides.
+    const edge = narrow ? -.3 : -.6;
+    const pts = [[-R - edge, .9, 0], [R + edge, .9, 0], [0, 1.05, -R], [-.5, TOP, 1.62], [.5, TOP, 1.62]].map(view);
     const us = pts.map(p => p[0] / -p[2]), vs = pts.map(p => p[1] / -p[2]);
     const [u0, u1, v0, v1] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
-    const side = narrow ? 0 : 10, top = H < 400 ? 40 : 62, bottom = Math.max(48, +canvas.parentElement.parentElement.dataset.hand - 10 || 0); // room for your hand
+    const side = narrow ? 0 : 10, top = H < 400 ? 40 : 62, bottom = Math.max(48, +canvas.parentElement.parentElement.dataset.hand + (H < 400 ? 12 : 44) || 0); // room for your hand and the line of text over it
     const f = Math.min((W - side * 2) / (u1 - u0), (H - top - bottom) / (v1 - v0));
     const sx = f / (W / 2), sv = f / (H / 2);
     const ox = -(u0 + u1) / 2 * sx, oy = (bottom - top) / H - (v0 + v1) / 2 * sv;
